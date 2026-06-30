@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from bus.event_bus import Event, EventBus
+from executor.adapters.sklearn_adapter import SklearnAdapter
+from planner.planner import Plan
+
+_EVENT_JOB_STARTED = "executor.job_started"
+_EVENT_JOB_COMPLETED = "executor.job_completed"
+_EVENT_JOB_FAILED = "executor.job_failed"
+
+# Tools that are handled by the sklearn adapter
+_SKLEARN_TOOLS = {"sklearn", "pandas", "pandas_profiling", "memory"}
+
+
+@dataclass
+class Result:
+    pipeline_id: str
+    success: bool
+    data: dict = field(default_factory=dict)
+    error: str = ""
+
+
+class ExecutorError(RuntimeError):
+    """Raised when no adapter can handle the plan's tools."""
+
+
+class Executor:
+    def __init__(
+        self,
+        bus: EventBus,
+        data_path: str | Path = "data.csv",
+        adapter: SklearnAdapter | None = None,
+    ) -> None:
+        self._bus = bus
+        self._data_path = Path(data_path)
+        self._adapter = adapter or SklearnAdapter()
+
+    def run(self, plan: Plan) -> Result:
+        self._bus.publish(Event(
+            type=_EVENT_JOB_STARTED,
+            source="executor",
+            payload={"pipeline_id": plan.pipeline_id},
+        ))
+
+        try:
+            raw = self._dispatch(plan)
+            result = Result(pipeline_id=plan.pipeline_id, success=True, data=raw)
+            self._bus.publish(Event(
+                type=_EVENT_JOB_COMPLETED,
+                source="executor",
+                payload={
+                    "pipeline_id": plan.pipeline_id,
+                    "best_model": raw.get("best_model"),
+                    "models": {
+                        name: {"auc": m["auc"], "log_loss": m["log_loss"]}
+                        for name, m in (raw.get("models") or {}).items()
+                    },
+                },
+            ))
+        except Exception as exc:
+            error_msg = f"{type(exc).__name__}: {exc}"
+            result = Result(pipeline_id=plan.pipeline_id, success=False, error=error_msg)
+            self._bus.publish(Event(
+                type=_EVENT_JOB_FAILED,
+                source="executor",
+                payload={
+                    "pipeline_id": plan.pipeline_id,
+                    "error": error_msg,
+                },
+            ))
+
+        return result
+
+    def _dispatch(self, plan: Plan) -> dict:
+        tools_used = {step.tool for step in plan.steps}
+        if tools_used <= _SKLEARN_TOOLS:
+            return self._adapter.run_pipeline(plan.steps, self._data_path)
+        unsupported = tools_used - _SKLEARN_TOOLS
+        raise ExecutorError(f"No adapter for tools: {unsupported}")

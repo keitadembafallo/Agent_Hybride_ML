@@ -1,0 +1,28 @@
+# Agent ML Hybride — PEEM Architecture
+
+## Contexte du projet
+Agent hybride pour l'orchestration de pipelines ML.
+Architecture : Planner → Evaluator → Executor → Memory via EventBus.
+Règle fondamentale : 90 % des décisions sont déterministes, 0 appel LLM.
+Le LLM n'intervient que si AUC < seuil ET appels restants > 0.
+
+## Stack technique
+- Python 3.11+
+- scikit-learn, pandas, optuna
+- pytest pour tous les tests
+- Pas de framework agent externe (LangChain, CrewAI, etc.)
+
+## Structure des modules
+planner/   → templates YAML + logique de matching
+executor/  → adaptateurs sklearn, mlflow
+evaluator/ → validation plans + métriques + détection dérive
+memory/    → EventStore (jsonl) + StateManager
+llm/       → client agnostique OpenAI/Anthropic
+bus/       → EventBus in-memory
+tests/     → unit/ et integration/
+
+## Conventions
+- Chaque composant communique UNIQUEMENT via l'EventBus
+- Aucune action système sans validation préalable de l'Evaluator
+- Tout appel LLM doit être loggé dans la Memory avant traitement
+- Les templates de pipelines sont des fichiers YAML dans planner/templates/

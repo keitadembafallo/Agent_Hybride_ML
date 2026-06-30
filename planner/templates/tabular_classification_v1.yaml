@@ -1,0 +1,25 @@
+name: tabular_classification_v1
+steps:
+  - id: load_data
+    tool: pandas
+    action: read_csv
+  - id: profile
+    tool: pandas_profiling
+    action: profile
+  - id: clean
+    tool: sklearn
+    action: impute_and_encode
+  - id: train_baseline
+    tool: sklearn
+    action: train
+    models: [LogisticRegression, RandomForest]
+  - id: evaluate
+    tool: sklearn
+    action: cross_validate
+    metric: roc_auc
+  - id: report
+    tool: memory
+    action: write_report
+constraints:
+  max_llm_calls: 2
+  min_auc_threshold: 0.75
