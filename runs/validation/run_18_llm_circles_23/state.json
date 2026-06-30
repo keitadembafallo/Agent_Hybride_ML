@@ -1,0 +1,22 @@
+{
+  "6dbad031-2427-4f56-99c0-4c191d39c9c8": {
+    "llm_calls_made": 1,
+    "status": "completed",
+    "best_model": "HistGradientBoosting",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.4481375000000001,
+        "log_loss": 0.6968160140817697
+      },
+      "HistGradientBoosting": {
+        "auc": 0.9759062500000001,
+        "log_loss": 0.23997196669819026
+      }
+    },
+    "eval_status": "PASS",
+    "auc": 0.9759062500000001,
+    "f1": 0.940149625935162,
+    "log_loss": 0.23997196669819026,
+    "threshold": 0.75
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "c0b5934b-5faa-476d-bde7-cd243b2ca79b": {
+    "llm_calls_made": 0,
+    "status": "completed",
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.46648125,
+        "log_loss": 0.6940495255422638
+      }
+    },
+    "eval_status": "FAIL",
+    "auc": 0.46648125,
+    "f1": 0.49514563106796117,
+    "log_loss": 0.6940495255422638,
+    "threshold": 0.75
+  }
+}

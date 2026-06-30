@@ -169,6 +169,57 @@ def run_pipeline(objective: str, data_path: Path, store_dir: Path) -> int:
     return 0 if report.status == EvalStatus.PASS else 1
 
 
+# ── Résilience LLM (coupure réseau) ───────────────────────────────────────────
+
+_EVENT_LLM_UNAVAILABLE = "llm.unavailable"
+_EVENT_PIPELINE_CONCLUDED = "pipeline.concluded"
+
+
+def _is_llm_outage(exc: Exception) -> bool:
+    """True si l'exception traduit une indisponibilité réseau/API du LLM.
+
+    Couvre les erreurs réseau standard (ConnectionError/TimeoutError/OSError) et,
+    par leur nom de classe, les erreurs de connexion des SDK fournisseurs
+    (openai.APIConnectionError, anthropic.APIConnectionError, etc.) sans imposer
+    leur import. Toute autre exception est laissée remonter (on ne masque pas un
+    vrai bug de logique en le faisant passer pour une coupure).
+    """
+    if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
+        return True
+    name = type(exc).__name__
+    return any(
+        marker in name
+        for marker in ("Connection", "Timeout", "Unavailable", "APIError")
+    )
+
+
+class _OutageAwareLLM:
+    """Enveloppe un client LLM pour OBSERVER une coupure réseau que
+    ``planner.enhance`` absorbe en interne (dégradation gracieuse Phase-2).
+
+    Le Planner (module cœur) reste inchangé : il continue de retomber sur le plan
+    courant en cas d'erreur LLM. Cet adaptateur — couche orchestration — mémorise
+    la dernière coupure pour que ``run_correction_loop`` puisse en émettre une
+    trace (``llm.unavailable``) et conclure proprement en mode déterministe.
+    Toute exception non réseau est re-levée telle quelle.
+    """
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.outage: Exception | None = None
+
+    def remaining_calls(self) -> int:
+        return self._inner.remaining_calls()
+
+    def call(self, *args, **kwargs):
+        try:
+            return self._inner.call(*args, **kwargs)
+        except Exception as exc:
+            if _is_llm_outage(exc):
+                self.outage = exc
+            raise
+
+
 # ── Hybrid correction loop (Phase 2) ──────────────────────────────────────────
 
 @dataclass
@@ -210,6 +261,11 @@ def run_correction_loop(
     Convention: every component is reached through the EventBus; the enriched plan
     NEVER bypasses the Evaluator; the LLM cap is enforced via remaining_calls().
     """
+    # Résilience : on observe les coupures LLM que planner.enhance absorbe en
+    # interne, afin d'en tracer une (llm.unavailable) et de retomber proprement
+    # sur le rapport déterministe. Sans effet quand le LLM répond normalement.
+    llm_client = _OutageAwareLLM(llm_client)
+
     # Only suggestions this adapter can actually apply (respects the sklearn guard:
     # e.g. target_encoding is absent on sklearn < 1.3).
     supported = supported_suggestions()
@@ -236,10 +292,43 @@ def run_correction_loop(
         # Consumes exactly one LLM call; publishes llm_call_requested / _validated;
         # the LLM sees the CURRENT (post-previous-turn) report and the filtered
         # catalog — fixing the 'identical 2nd call' bug.
-        enhanced = planner.enhance(
-            current_plan, current_report, llm_client, validator,
-            turn_catalog, profile,
-        )
+        #
+        # GARDE-FOU RÉSILIENCE : si le LLM est injoignable (coupure réseau/API),
+        # on NE tente PAS la correction. On émet llm.unavailable (tracé dans la
+        # Memory) et on retombe sur le rapport déterministe courant — le pipeline
+        # se conclut proprement (FAIL métier si l'AUC est sous le seuil) sans
+        # crasher.
+        #
+        # planner.enhance absorbe l'erreur réseau en interne (renvoie le plan
+        # inchangé) ; on lit donc la coupure sur l'adaptateur _OutageAwareLLM.
+        # Le bloc except reste un filet de sécurité si enhance venait un jour à
+        # propager : toute exception non réseau remonte telle quelle.
+        try:
+            enhanced = planner.enhance(
+                current_plan, current_report, llm_client, validator,
+                turn_catalog, profile,
+            )
+        except Exception as exc:
+            if not _is_llm_outage(exc):
+                raise
+            llm_client.outage = exc
+
+        if getattr(llm_client, "outage", None) is not None:
+            bus.publish(Event(
+                type=_EVENT_LLM_UNAVAILABLE,
+                source="llm",
+                payload={
+                    "pipeline_id": current_plan.pipeline_id,
+                    "error": f"{type(llm_client.outage).__name__}: {llm_client.outage}",
+                    "stage": "enhance",
+                    "fallback": "deterministic",
+                },
+            ))
+            _info(
+                f"LLM indisponible ({type(llm_client.outage).__name__}) — repli "
+                "déterministe, aucune correction tentée."
+            )
+            break
         llm_calls += 1
 
         new = [
@@ -297,6 +386,29 @@ def run_correction_loop(
     # exactly like the deterministic path (Phase-3 dashboard reads this).
     if state is not None:
         _persist_final_state(state, current_plan.pipeline_id, current_report, final_result_data)
+
+    # CLÔTURE EXPLICITE : marque la fin propre du pipeline dans la trace, APRÈS un
+    # éventuel llm.unavailable. La trace se termine ainsi sur une ISSUE métier
+    # (PASS/FAIL), pas seulement sur la détection d'une panne. reason distingue le
+    # repli sur coupure LLM des arrêts normaux de la boucle.
+    if getattr(llm_client, "outage", None) is not None:
+        reason = "llm_unavailable_fallback"
+    elif current_report.status == EvalStatus.PASS:
+        reason = "auc_threshold_met"
+    else:
+        reason = "correction_loop_exhausted"
+    bus.publish(Event(
+        type=_EVENT_PIPELINE_CONCLUDED,
+        source="orchestrator",
+        payload={
+            "pipeline_id": current_plan.pipeline_id,
+            "business_status": current_report.status.value,
+            "auc": current_report.auc,
+            "threshold": current_report.threshold,
+            "llm_calls": llm_calls,
+            "reason": reason,
+        },
+    ))
 
     return CorrectionOutcome(
         plan=current_plan,
