@@ -5,13 +5,24 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
+import sklearn
+from sklearn.ensemble import (
+    HistGradientBoostingClassifier,
+    RandomForestClassifier,
+)
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss, roc_auc_score
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import LabelEncoder, OneHotEncoder, StandardScaler
+from sklearn.preprocessing import (
+    KBinsDiscretizer,
+    LabelEncoder,
+    OneHotEncoder,
+    PolynomialFeatures,
+    PowerTransformer,
+    StandardScaler,
+)
 from sklearn.compose import ColumnTransformer
 
 # Map action names from templates to methods of this adapter
@@ -24,14 +35,92 @@ _ACTION_REGISTRY: dict[str, str] = {
     "write_report": "_write_report",
 }
 
-# Map template model names to sklearn classes
+# Map template/suggestion model names to sklearn classes.
+# HistGradientBoosting is the in-stack stand-in for xgboost_model / lightgbm_model
+# (we never add a real xgboost/lightgbm dependency).
 _MODEL_REGISTRY: dict[str, Any] = {
     "LogisticRegression": LogisticRegression,
     "RandomForest": RandomForestClassifier,
+    "HistGradientBoosting": HistGradientBoostingClassifier,
 }
 
 _DEFAULT_TARGET = "target"
 _CV_FOLDS = 5
+
+# ── LLM-suggestion → concrete sklearn operation registry ──────────────────────
+#
+# Each catalog name maps to (kind, factory) where kind is one of:
+#   "num_transform" → a transformer appended to the numeric sub-pipeline
+#   "cat_transform" → a transformer that replaces the categorical encoder
+#   "model"         → a model-registry key trained in addition to the baseline
+#
+# The whole ColumnTransformer is rebuilt from scratch on every run from the
+# CUMULATIVE set of enrichments, so applying the same suggestion twice can never
+# stack (e.g. two PowerTransformers): the build is idempotent by construction.
+
+_KIND_NUM = "num_transform"
+_KIND_CAT = "cat_transform"
+_KIND_MODEL = "model"
+
+
+def _sklearn_at_least(major: int, minor: int) -> bool:
+    """True when the installed scikit-learn is >= major.minor."""
+    parts = sklearn.__version__.split(".")
+    try:
+        installed = (int(parts[0]), int(parts[1]))
+    except (IndexError, ValueError):
+        return False
+    return installed >= (major, minor)
+
+
+# TargetEncoder (cross-fitting, no leakage) only exists from scikit-learn 1.3.
+# If the installed version is older we DROP the suggestion from the registry
+# rather than silently upgrading sklearn — the orchestrator can detect this and
+# warn. (Here sklearn is 1.9.0, so it is present.)
+_TARGET_ENCODER_AVAILABLE = _sklearn_at_least(1, 3)
+
+_SUGGESTION_REGISTRY: dict[str, tuple[str, Any]] = {
+    "log_transform_skewed_features": (
+        _KIND_NUM,
+        # yeo-johnson handles negative values natively (no NaN, unlike np.log).
+        lambda: PowerTransformer(method="yeo-johnson"),
+    ),
+    "polynomial_features_degree_2": (
+        _KIND_NUM,
+        lambda: PolynomialFeatures(degree=2, include_bias=False),
+    ),
+    "binning_continuous_features": (
+        _KIND_NUM,
+        lambda: KBinsDiscretizer(
+            n_bins=5, encode="ordinal", strategy="quantile",
+            quantile_method="averaged_inverted_cdf",
+        ),
+    ),
+    "xgboost_model": (_KIND_MODEL, "HistGradientBoosting"),
+    "lightgbm_model": (_KIND_MODEL, "HistGradientBoosting"),
+}
+
+if _TARGET_ENCODER_AVAILABLE:
+    from sklearn.preprocessing import TargetEncoder
+
+    _SUGGESTION_REGISTRY["target_encoding_high_cardinality"] = (
+        _KIND_CAT,
+        # TargetEncoder cross-fits internally → no target leakage.
+        lambda: TargetEncoder(),
+    )
+
+# Canonical application order for numeric transforms (deterministic regardless of
+# the order in which the LLM proposed them).
+_NUM_TRANSFORM_ORDER = [
+    "polynomial_features_degree_2",
+    "log_transform_skewed_features",
+    "binning_continuous_features",
+]
+
+
+def supported_suggestions() -> set[str]:
+    """Catalog names this adapter can actually apply (respects the sklearn guard)."""
+    return set(_SUGGESTION_REGISTRY)
 
 
 class SklearnAdapterError(RuntimeError):
@@ -61,14 +150,22 @@ class SklearnAdapter:
         self,
         steps: list,           # list[PipelineStep]
         data_path: str | Path,
+        enrichments: list[str] | None = None,
     ) -> dict:
         """
         Execute each step in order and return a result dict containing:
             y_true        : labels from the best model's CV fold
             y_pred_proba  : OOF predicted probabilities (positive class)
             models        : dict of per-model CV metrics
+
+        *enrichments* is the cumulative set of validated LLM suggestions to apply.
+        The preprocessing pipeline and model set are rebuilt from this set on
+        every call (idempotent — no stacking of already-applied transforms).
         """
-        self._ctx = {"data_path": Path(data_path)}
+        self._ctx = {
+            "data_path": Path(data_path),
+            "_enrichments": list(enrichments or []),
+        }
 
         for step in steps:
             action = step.action
@@ -126,14 +223,29 @@ class SklearnAdapter:
         num_cols = X.select_dtypes(include=["number"]).columns.tolist()
         cat_cols = X.select_dtypes(exclude=["number"]).columns.tolist()
 
-        num_pipeline = Pipeline([
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
-        ])
-        cat_pipeline = Pipeline([
-            ("imputer", SimpleImputer(strategy="most_frequent")),
-            ("encoder", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
-        ])
+        # Resolve cumulative enrichments into concrete transformers. The pipelines
+        # below are constructed fresh every call from the dedup'd set, so a
+        # suggestion present at turn 1 AND turn 2 is inserted exactly once.
+        num_extra, use_target_encoder = self._resolve_preprocessing_enrichments()
+
+        num_steps: list[tuple[str, Any]] = [("imputer", SimpleImputer(strategy="median"))]
+        for name, transformer in num_extra:
+            num_steps.append((name, transformer))
+        num_steps.append(("scaler", StandardScaler()))
+        num_pipeline = Pipeline(num_steps)
+
+        if use_target_encoder:
+            # TargetEncoder cross-fits internally → no leakage. It needs y at fit.
+            cat_pipeline = Pipeline([
+                ("imputer", SimpleImputer(strategy="most_frequent")),
+                ("target_encoding_high_cardinality", _SUGGESTION_REGISTRY
+                 ["target_encoding_high_cardinality"][1]()),
+            ])
+        else:
+            cat_pipeline = Pipeline([
+                ("imputer", SimpleImputer(strategy="most_frequent")),
+                ("encoder", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+            ])
 
         transformers = []
         if num_cols:
@@ -142,30 +254,76 @@ class SklearnAdapter:
             transformers.append(("cat", cat_pipeline, cat_cols))
 
         preprocessor = ColumnTransformer(transformers=transformers, remainder="drop")
-        X_transformed = preprocessor.fit_transform(X)
+        # Pass y only when a supervised transformer (TargetEncoder) is in play, so
+        # the baseline path stays byte-for-byte identical to before.
+        if use_target_encoder:
+            X_transformed = preprocessor.fit_transform(X, y_encoded)
+        else:
+            X_transformed = preprocessor.fit_transform(X)
 
         self._ctx["_X"] = X_transformed
         self._ctx["_y"] = y_encoded
         self._ctx["_preprocessor"] = preprocessor
 
+    def _resolve_preprocessing_enrichments(self) -> tuple[list[tuple[str, Any]], bool]:
+        """
+        Turn the cumulative enrichment set into (numeric_transformers, use_target_encoder).
+
+        Numeric transformers are emitted in a fixed canonical order so the rebuilt
+        pipeline is deterministic regardless of LLM suggestion ordering.
+        """
+        enrichments = set(self._ctx.get("_enrichments", []))
+
+        num_extra: list[tuple[str, Any]] = []
+        for name in _NUM_TRANSFORM_ORDER:
+            if name in enrichments and _SUGGESTION_REGISTRY.get(name, (None,))[0] == _KIND_NUM:
+                _, factory = _SUGGESTION_REGISTRY[name]
+                num_extra.append((name, factory()))
+
+        use_target_encoder = (
+            "target_encoding_high_cardinality" in enrichments
+            and "target_encoding_high_cardinality" in _SUGGESTION_REGISTRY
+        )
+        return num_extra, use_target_encoder
+
     def _train(self, extra: dict) -> None:
         X = self._ctx["_X"]
         y = self._ctx["_y"]
-        model_names: list[str] = extra.get("models", list(_MODEL_REGISTRY.keys()))
+        model_names: list[str] = list(
+            extra.get("models", list(_MODEL_REGISTRY.keys()))
+        )
+
+        # A model suggestion (xgboost_model / lightgbm_model) adds the in-stack
+        # HistGradientBoosting classifier to the trained set; best-by-AUC picks it
+        # if it wins. Baseline models are kept so we never regress.
+        enrichments = set(self._ctx.get("_enrichments", []))
+        if any(
+            _SUGGESTION_REGISTRY.get(s, (None,))[0] == _KIND_MODEL
+            for s in enrichments
+        ) and "HistGradientBoosting" not in model_names:
+            model_names.append("HistGradientBoosting")
 
         models: dict[str, Any] = {}
         for name in model_names:
-            cls = _MODEL_REGISTRY.get(name)
-            if cls is None:
-                raise SklearnAdapterError(
-                    f"Unknown model '{name}'. Supported: {list(_MODEL_REGISTRY)}"
-                )
-            clf = cls(random_state=42, max_iter=1000) if name == "LogisticRegression" \
-                else cls(random_state=42, n_estimators=100)
+            clf = self._make_estimator(name)
             clf.fit(X, y)
             models[name] = clf
 
         self._ctx["_models"] = models
+
+    @staticmethod
+    def _make_estimator(name: str) -> Any:
+        cls = _MODEL_REGISTRY.get(name)
+        if cls is None:
+            raise SklearnAdapterError(
+                f"Unknown model '{name}'. Supported: {list(_MODEL_REGISTRY)}"
+            )
+        if name == "LogisticRegression":
+            return cls(random_state=42, max_iter=1000)
+        if name == "RandomForest":
+            return cls(random_state=42, n_estimators=100)
+        # HistGradientBoosting and any future model: sensible defaults.
+        return cls(random_state=42)
 
     def _cross_validate(self, extra: dict) -> None:
         X = self._ctx["_X"]

@@ -1,801 +1,801 @@
-tenure,MonthlyCharges,SupportTickets,Contract,InternetService,Churn
-54,23.3,0,One year,Fiber optic,No
-41,114.73,3,One year,DSL,No
-3,43.0,0,One year,Fiber optic,Yes
-49,81.0,0,Two year,No,No
-6,42.22,2,One year,DSL,Yes
-28,79.58,2,One year,No,Yes
-20,55.27,2,One year,Fiber optic,Yes
-25,51.86,4,Two year,DSL,No
-71,67.44,2,One year,Fiber optic,No
-41,78.63,1,Two year,DSL,No
-25,79.82,0,Two year,No,No
-35,88.85,1,One year,Fiber optic,Yes
-51,46.86,3,One year,Fiber optic,Yes
-51,29.16,2,Month-to-month,Fiber optic,No
-57,45.34,3,One year,No,Yes
-67,52.67,2,Two year,No,Yes
-64,80.74,2,Month-to-month,No,Yes
-61,61.44,0,One year,Fiber optic,Yes
-44,51.13,1,Month-to-month,DSL,Yes
-28,29.83,2,One year,No,Yes
-28,79.66,5,Month-to-month,DSL,No
-27,31.0,2,Month-to-month,Fiber optic,No
-33,71.69,6,Two year,No,Yes
-66,88.84,3,One year,Fiber optic,Yes
-47,82.31,0,One year,No,No
-29,35.97,2,Month-to-month,DSL,Yes
-57,55.6,2,One year,DSL,Yes
-57,114.09,1,One year,Fiber optic,No
-11,29.08,0,Month-to-month,DSL,No
-7,87.88,2,One year,No,Yes
-32,63.64,1,Two year,DSL,No
-33,81.35,1,Month-to-month,DSL,Yes
-4,59.37,2,Two year,DSL,No
-37,32.38,2,Month-to-month,Fiber optic,Yes
-43,76.24,2,Two year,DSL,No
-58,20.61,0,Two year,No,Yes
-42,106.4,5,One year,No,Yes
-63,99.87,4,Two year,DSL,Yes
-32,57.38,2,Two year,DSL,Yes
-11,73.74,1,Month-to-month,Fiber optic,Yes
-52,72.75,3,One year,Fiber optic,Yes
-44,117.97,1,One year,No,Yes
-35,24.37,7,One year,Fiber optic,No
-45,49.77,0,Month-to-month,Fiber optic,No
-16,60.7,4,Two year,DSL,No
-11,98.74,2,Month-to-month,No,No
-24,93.0,1,Month-to-month,Fiber optic,Yes
-60,62.34,1,Two year,DSL,Yes
-59,21.17,1,Month-to-month,No,Yes
-40,84.79,2,Month-to-month,Fiber optic,No
-20,60.68,2,One year,Fiber optic,Yes
-69,31.68,2,One year,DSL,Yes
-70,83.1,1,Month-to-month,DSL,No
-14,64.49,1,Two year,DSL,No
-49,50.64,0,One year,No,No
-38,46.91,5,One year,No,Yes
-62,72.08,0,One year,DSL,Yes
-23,44.77,2,One year,DSL,Yes
-35,59.33,1,Two year,Fiber optic,Yes
-46,114.2,3,Two year,No,No
-47,67.78,1,One year,Fiber optic,Yes
-44,45.35,1,Two year,No,Yes
-19,72.13,2,One year,DSL,Yes
-37,111.73,4,One year,No,No
-65,106.62,4,Month-to-month,No,No
-24,87.72,0,One year,DSL,No
-17,109.91,1,One year,Fiber optic,Yes
-36,95.66,1,Two year,No,Yes
-33,88.01,2,One year,DSL,No
-27,62.81,1,One year,DSL,No
-71,34.94,4,Two year,No,No
-64,93.2,2,One year,Fiber optic,No
-8,83.43,1,Two year,DSL,No
-33,116.79,1,Month-to-month,DSL,Yes
-46,52.1,2,Month-to-month,Fiber optic,No
-34,107.67,2,Two year,No,No
-70,41.86,3,One year,No,Yes
-19,114.63,1,Month-to-month,DSL,Yes
-66,119.58,2,One year,DSL,Yes
-19,24.72,4,Month-to-month,No,No
-63,52.46,0,Month-to-month,No,Yes
-68,119.83,3,Month-to-month,Fiber optic,No
-19,116.83,4,One year,No,No
-23,87.06,3,Month-to-month,DSL,No
-8,33.45,2,Two year,No,No
-62,20.66,3,One year,Fiber optic,No
-12,44.92,4,Two year,Fiber optic,Yes
-43,114.44,1,Two year,No,Yes
-24,100.49,1,One year,DSL,Yes
-70,62.85,1,Two year,No,No
-46,96.12,1,Two year,DSL,Yes
-12,110.23,1,Month-to-month,No,No
-55,49.99,1,Month-to-month,Fiber optic,Yes
-67,107.44,0,Month-to-month,DSL,No
-41,46.95,1,One year,DSL,No
-55,52.87,4,One year,Fiber optic,Yes
-51,24.47,4,Month-to-month,No,No
-41,36.02,0,Two year,Fiber optic,No
-58,75.09,1,Month-to-month,DSL,No
-51,22.39,0,Month-to-month,Fiber optic,Yes
-13,74.58,2,Two year,DSL,No
-52,37.0,2,Two year,DSL,No
-40,94.88,2,One year,No,Yes
-32,32.8,1,One year,Fiber optic,Yes
-43,40.7,2,Month-to-month,Fiber optic,Yes
-46,46.89,0,Two year,DSL,No
-9,78.27,1,One year,Fiber optic,No
-17,100.85,3,Month-to-month,DSL,No
-55,95.32,2,Two year,DSL,No
-2,94.12,1,Two year,No,No
-9,88.17,1,One year,DSL,No
-49,74.34,1,Two year,Fiber optic,No
-14,54.26,1,Two year,Fiber optic,Yes
-34,37.99,3,One year,No,No
-57,106.37,4,One year,Fiber optic,Yes
-65,60.92,1,Two year,Fiber optic,No
-59,85.02,2,Two year,Fiber optic,Yes
-19,26.83,1,Two year,No,No
-23,56.09,2,Month-to-month,Fiber optic,Yes
-59,30.04,0,Month-to-month,Fiber optic,No
-56,55.45,4,Two year,No,No
-71,93.32,0,One year,DSL,Yes
-53,54.11,2,Month-to-month,DSL,No
-64,88.22,1,Month-to-month,No,Yes
-29,32.32,2,Month-to-month,DSL,No
-69,58.5,1,Two year,DSL,No
-24,61.01,3,Month-to-month,Fiber optic,No
-12,70.9,0,Month-to-month,No,No
-39,42.84,0,Two year,Fiber optic,Yes
-12,89.87,0,Two year,DSL,No
-4,108.23,2,One year,No,Yes
-17,101.26,0,Month-to-month,Fiber optic,No
-27,23.09,2,Month-to-month,No,Yes
-26,68.81,4,Two year,DSL,No
-2,54.4,5,Month-to-month,DSL,No
-9,77.28,3,Two year,Fiber optic,Yes
-9,28.33,1,Two year,No,Yes
-11,92.96,1,Two year,DSL,Yes
-55,61.68,1,One year,Fiber optic,Yes
-2,114.39,2,Month-to-month,DSL,Yes
-24,21.91,1,One year,DSL,No
-67,61.77,3,Two year,Fiber optic,Yes
-26,68.67,4,Month-to-month,DSL,Yes
-26,103.11,0,One year,No,No
-53,95.64,2,Two year,DSL,No
-45,38.2,2,One year,Fiber optic,Yes
-18,50.77,2,One year,No,Yes
-33,93.58,1,Two year,DSL,No
-35,61.97,0,Month-to-month,Fiber optic,No
-53,46.3,1,Two year,No,No
-30,113.07,3,One year,No,Yes
-58,104.31,0,One year,DSL,Yes
-31,55.54,2,Month-to-month,Fiber optic,No
-28,74.95,0,Two year,DSL,No
-24,112.92,3,Two year,No,No
-39,41.66,2,One year,Fiber optic,Yes
-34,110.91,3,Two year,No,Yes
-7,108.45,2,Month-to-month,DSL,Yes
-29,92.65,0,Month-to-month,DSL,No
-21,88.61,1,One year,No,No
-36,88.5,0,One year,Fiber optic,No
-16,74.42,4,One year,Fiber optic,No
-63,78.23,3,One year,DSL,Yes
-22,39.73,3,Two year,No,No
-37,76.26,1,Two year,Fiber optic,No
-24,87.29,2,Two year,DSL,Yes
-41,68.55,2,Two year,No,No
-41,87.93,0,Month-to-month,No,Yes
-27,65.82,2,One year,Fiber optic,Yes
-24,100.35,1,Two year,No,No
-50,92.09,3,Two year,Fiber optic,Yes
-24,28.9,2,Two year,DSL,No
-33,96.93,2,Month-to-month,No,Yes
-60,48.48,0,One year,DSL,Yes
-2,28.14,2,One year,DSL,Yes
-1,32.12,1,One year,No,No
-34,52.4,1,Two year,No,No
-1,72.46,3,One year,Fiber optic,No
-40,53.02,1,Month-to-month,No,Yes
-5,40.34,1,Month-to-month,Fiber optic,Yes
-15,96.92,2,Two year,Fiber optic,Yes
-62,57.38,1,Month-to-month,Fiber optic,No
-37,107.39,2,Month-to-month,Fiber optic,No
-45,44.45,3,One year,Fiber optic,No
-15,88.99,3,One year,DSL,No
-52,55.75,1,One year,No,Yes
-12,104.97,0,One year,DSL,No
-68,84.64,3,One year,No,Yes
-6,87.86,1,One year,No,No
-16,29.29,3,One year,No,No
-65,95.14,3,Month-to-month,No,Yes
-66,55.44,0,Two year,Fiber optic,Yes
-15,94.02,1,Two year,Fiber optic,Yes
-18,104.52,5,Month-to-month,Fiber optic,Yes
-70,32.24,2,Two year,Fiber optic,Yes
-37,21.53,1,Month-to-month,No,Yes
-50,95.8,7,Month-to-month,DSL,No
-49,116.85,1,Two year,No,No
-42,110.04,2,One year,DSL,No
-57,63.55,2,One year,Fiber optic,Yes
-12,103.36,2,Two year,Fiber optic,No
-18,22.35,1,One year,Fiber optic,No
-11,25.85,2,One year,DSL,Yes
-34,78.15,3,One year,DSL,No
-2,72.75,4,Month-to-month,Fiber optic,No
-4,102.49,2,One year,Fiber optic,Yes
-22,43.35,1,Month-to-month,No,Yes
-21,66.27,3,One year,DSL,Yes
-59,118.95,3,Two year,DSL,No
-70,50.28,3,One year,Fiber optic,Yes
-22,60.45,3,Month-to-month,No,Yes
-65,80.75,3,Two year,DSL,No
-60,119.51,2,Two year,DSL,No
-42,38.27,3,Month-to-month,DSL,No
-38,89.1,1,Two year,Fiber optic,Yes
-56,61.42,1,Two year,DSL,No
-8,60.07,1,One year,No,Yes
-65,45.68,2,Month-to-month,Fiber optic,Yes
-14,66.54,1,One year,No,No
-24,77.48,3,One year,No,No
-61,59.22,6,One year,No,Yes
-70,70.57,3,Two year,DSL,No
-8,83.6,3,Two year,Fiber optic,Yes
-32,105.17,2,Month-to-month,Fiber optic,No
-65,76.1,4,One year,Fiber optic,Yes
-12,58.26,3,One year,No,No
-36,116.15,0,Two year,DSL,Yes
-38,37.25,5,One year,DSL,Yes
-2,24.55,6,One year,DSL,No
-43,110.84,1,One year,DSL,Yes
-32,46.59,0,Two year,DSL,No
-50,35.15,4,Two year,DSL,No
-60,58.53,1,One year,Fiber optic,No
-48,54.29,4,Month-to-month,Fiber optic,No
-67,55.47,1,Two year,Fiber optic,Yes
-3,105.11,1,Month-to-month,Fiber optic,No
-60,49.04,2,Month-to-month,No,Yes
-46,33.26,1,Two year,DSL,Yes
-68,41.57,0,Two year,Fiber optic,No
-66,114.97,2,Two year,DSL,No
-43,62.88,2,Month-to-month,Fiber optic,No
-48,56.07,3,Month-to-month,Fiber optic,No
-41,97.74,5,Month-to-month,No,Yes
-70,113.56,0,Two year,DSL,No
-13,71.02,1,Two year,No,Yes
-37,101.46,3,Month-to-month,No,Yes
-61,46.46,0,One year,No,No
-58,55.04,4,Two year,DSL,Yes
-29,77.64,3,Two year,Fiber optic,No
-10,43.64,1,Two year,No,No
-24,47.52,1,Month-to-month,Fiber optic,No
-64,38.75,1,Two year,DSL,Yes
-22,46.23,2,Month-to-month,No,No
-31,103.93,3,One year,Fiber optic,No
-13,99.48,3,One year,No,No
-63,31.39,0,One year,No,No
-34,54.89,2,One year,Fiber optic,No
-23,92.22,3,One year,DSL,No
-7,105.97,2,One year,No,Yes
-45,76.02,1,Two year,DSL,No
-32,92.66,3,Month-to-month,Fiber optic,No
-61,43.74,4,Two year,No,Yes
-68,98.18,0,Two year,DSL,Yes
-51,102.09,1,Two year,No,No
-10,60.7,2,Month-to-month,Fiber optic,No
-45,43.58,5,Two year,Fiber optic,No
-63,23.31,2,Month-to-month,Fiber optic,Yes
-69,82.95,2,Month-to-month,DSL,Yes
-23,83.25,1,Month-to-month,Fiber optic,Yes
-7,20.12,5,Month-to-month,DSL,Yes
-15,72.01,2,One year,Fiber optic,No
-8,113.84,3,Two year,Fiber optic,Yes
-44,22.89,4,One year,DSL,No
-40,33.74,1,One year,No,Yes
-33,25.78,2,Month-to-month,Fiber optic,Yes
-68,63.65,1,Two year,DSL,No
-13,58.48,4,Two year,DSL,Yes
-49,107.02,1,Month-to-month,Fiber optic,Yes
-69,26.64,2,Two year,DSL,Yes
-22,40.05,1,One year,No,Yes
-39,113.8,0,Two year,No,No
-8,21.9,1,Two year,No,No
-26,45.92,1,Month-to-month,No,Yes
-32,59.43,2,One year,No,No
-52,20.06,0,One year,No,Yes
-35,48.72,3,Month-to-month,Fiber optic,No
-57,80.29,3,Month-to-month,No,No
-34,81.53,2,Month-to-month,Fiber optic,No
-15,80.87,3,One year,DSL,Yes
-44,85.08,2,Two year,Fiber optic,Yes
-11,81.45,1,Two year,Fiber optic,Yes
-20,23.46,3,Two year,Fiber optic,Yes
-63,85.48,3,Two year,Fiber optic,Yes
-63,78.38,0,Two year,Fiber optic,Yes
-59,41.78,4,Two year,DSL,Yes
-21,61.95,1,Month-to-month,DSL,No
-49,43.77,1,Month-to-month,DSL,No
-8,106.8,5,Two year,No,Yes
-55,47.88,2,Two year,No,No
-25,36.29,1,Month-to-month,Fiber optic,No
-12,99.66,1,One year,No,No
-67,96.11,1,Month-to-month,Fiber optic,No
-35,105.22,0,Two year,Fiber optic,No
-12,87.74,2,One year,DSL,No
-48,61.68,0,Two year,No,No
-20,67.55,1,One year,Fiber optic,No
-49,75.52,1,Two year,DSL,Yes
-66,79.6,3,One year,No,No
-26,114.52,2,Month-to-month,Fiber optic,Yes
-25,46.54,3,Two year,DSL,Yes
-14,96.84,2,One year,DSL,Yes
-60,21.69,2,One year,Fiber optic,Yes
-26,39.02,0,Month-to-month,DSL,No
-4,114.44,2,Month-to-month,DSL,No
-31,45.11,2,Month-to-month,Fiber optic,No
-64,71.11,1,Month-to-month,No,Yes
-8,111.65,2,Month-to-month,No,No
-17,85.46,2,Two year,No,Yes
-68,68.85,3,One year,Fiber optic,No
-13,90.18,3,Two year,No,Yes
-8,117.84,0,Month-to-month,No,No
-53,114.12,2,Two year,No,No
-6,38.13,1,One year,No,No
-71,34.0,2,One year,Fiber optic,Yes
-61,48.79,1,Two year,DSL,Yes
-69,34.51,0,Month-to-month,Fiber optic,No
-50,96.41,3,One year,Fiber optic,Yes
-54,103.38,0,One year,No,Yes
-9,34.07,0,Two year,No,Yes
-65,27.32,3,Month-to-month,Fiber optic,Yes
-66,52.37,2,Month-to-month,No,Yes
-71,88.69,2,Month-to-month,No,Yes
-44,97.02,4,Two year,Fiber optic,Yes
-40,66.07,2,Month-to-month,No,No
-13,83.91,4,Month-to-month,DSL,No
-11,111.75,1,Two year,Fiber optic,Yes
-45,108.02,2,Month-to-month,DSL,No
-61,31.77,2,Month-to-month,Fiber optic,Yes
-51,91.32,3,Two year,No,Yes
-29,97.66,1,One year,Fiber optic,No
-46,110.73,2,Month-to-month,DSL,No
-23,61.81,1,Two year,DSL,Yes
-2,35.6,4,Month-to-month,No,Yes
-36,67.38,2,Month-to-month,Fiber optic,No
-67,57.02,0,Month-to-month,No,No
-3,59.37,1,Month-to-month,Fiber optic,No
-19,100.28,2,Two year,DSL,Yes
-2,85.19,3,Month-to-month,Fiber optic,Yes
-28,88.01,1,Month-to-month,No,Yes
-19,85.27,0,Month-to-month,No,Yes
-12,34.17,1,Two year,DSL,No
-43,25.84,2,One year,Fiber optic,No
-61,59.51,9,One year,No,Yes
-54,104.97,2,One year,Fiber optic,Yes
-63,84.87,1,Month-to-month,Fiber optic,Yes
-68,99.14,0,One year,No,Yes
-59,82.25,1,One year,DSL,No
-59,98.43,1,Two year,No,No
-5,119.62,2,Month-to-month,DSL,No
-67,91.33,2,One year,No,Yes
-6,106.17,1,Month-to-month,No,Yes
-46,117.29,1,One year,No,No
-71,94.06,1,Month-to-month,DSL,No
-53,101.3,2,Two year,Fiber optic,Yes
-53,27.86,3,One year,No,No
-42,23.64,5,Two year,No,No
-21,112.34,2,Two year,DSL,No
-6,43.77,4,One year,DSL,No
-46,50.53,1,One year,No,Yes
-5,33.52,3,One year,No,Yes
-38,83.45,2,Two year,No,Yes
-54,22.97,2,One year,DSL,Yes
-13,99.91,2,Month-to-month,Fiber optic,Yes
-15,49.84,4,One year,No,Yes
-65,94.39,0,Month-to-month,DSL,No
-57,111.07,2,One year,No,Yes
-51,89.03,1,Two year,DSL,No
-33,62.46,0,One year,Fiber optic,Yes
-67,82.49,2,One year,Fiber optic,No
-1,105.53,1,Month-to-month,No,No
-18,91.13,3,One year,DSL,Yes
-40,45.23,3,One year,DSL,No
-4,20.76,1,Month-to-month,Fiber optic,Yes
-32,107.98,2,Month-to-month,DSL,No
-38,82.34,2,One year,No,No
-6,26.35,2,Month-to-month,Fiber optic,Yes
-13,75.1,2,Two year,Fiber optic,Yes
-19,78.9,1,Month-to-month,DSL,No
-68,49.34,5,Month-to-month,DSL,No
-22,108.6,2,Two year,DSL,Yes
-47,43.98,6,Month-to-month,Fiber optic,Yes
-25,34.38,3,Month-to-month,No,Yes
-21,50.93,3,One year,DSL,No
-51,53.84,2,Two year,Fiber optic,No
-59,108.41,1,Month-to-month,DSL,No
-12,85.71,1,Month-to-month,No,Yes
-12,32.19,0,One year,No,Yes
-32,59.37,3,One year,DSL,No
-35,30.28,1,Two year,No,Yes
-44,90.57,0,Month-to-month,Fiber optic,Yes
-48,105.49,2,Two year,Fiber optic,Yes
-68,29.35,1,Two year,DSL,No
-64,69.99,4,Two year,DSL,Yes
-9,44.46,1,Two year,Fiber optic,No
-15,48.5,5,Two year,No,Yes
-6,94.68,3,One year,No,Yes
-68,117.7,2,Month-to-month,Fiber optic,No
-14,47.89,3,One year,Fiber optic,No
-46,74.26,4,One year,Fiber optic,No
-16,51.03,1,Two year,Fiber optic,No
-15,26.21,2,Two year,No,No
-12,80.25,0,One year,No,Yes
-68,35.54,2,Month-to-month,Fiber optic,Yes
-6,88.77,1,One year,DSL,No
-62,94.72,3,One year,No,Yes
-15,34.23,4,Month-to-month,No,No
-2,79.63,3,One year,No,No
-16,40.84,4,Two year,DSL,Yes
-26,96.31,1,One year,No,No
-35,48.59,4,Two year,DSL,Yes
-42,88.96,1,Month-to-month,DSL,No
-46,84.79,4,Month-to-month,Fiber optic,No
-40,77.52,4,Two year,Fiber optic,No
-26,41.76,0,One year,No,No
-23,103.43,0,Month-to-month,DSL,Yes
-12,55.48,0,Month-to-month,DSL,Yes
-29,97.06,0,One year,Fiber optic,No
-7,67.5,1,Two year,No,Yes
-33,64.81,2,Month-to-month,No,No
-19,91.22,1,Two year,Fiber optic,No
-45,54.09,2,Two year,Fiber optic,Yes
-13,96.35,3,Two year,Fiber optic,No
-42,64.49,0,Two year,DSL,Yes
-35,94.05,1,Two year,DSL,No
-33,89.75,4,One year,DSL,Yes
-62,114.53,0,Month-to-month,DSL,No
-30,60.86,2,Two year,DSL,Yes
-51,54.9,0,Two year,Fiber optic,Yes
-8,119.48,1,One year,No,No
-15,71.63,4,One year,No,No
-43,61.85,3,Two year,Fiber optic,No
-3,90.07,4,Two year,DSL,Yes
-69,45.01,2,Two year,Fiber optic,No
-5,115.78,2,Two year,No,Yes
-48,95.39,3,Two year,No,Yes
-31,84.9,2,Two year,No,No
-57,49.18,2,Two year,DSL,Yes
-26,100.93,3,Two year,No,No
-70,111.91,6,Two year,Fiber optic,No
-49,99.14,2,Two year,No,No
-5,111.23,1,One year,Fiber optic,Yes
-6,29.22,3,One year,DSL,Yes
-21,94.12,1,Month-to-month,No,Yes
-19,106.63,2,Month-to-month,No,Yes
-62,67.62,0,Month-to-month,DSL,No
-49,28.01,2,Month-to-month,DSL,No
-57,74.26,3,Two year,DSL,No
-41,44.25,0,Two year,DSL,No
-10,23.26,5,One year,Fiber optic,No
-37,113.58,1,Two year,Fiber optic,Yes
-49,103.23,3,Two year,Fiber optic,No
-65,83.45,2,Month-to-month,No,Yes
-28,94.85,0,Two year,No,No
-9,87.14,1,Month-to-month,Fiber optic,No
-20,66.28,2,Month-to-month,No,Yes
-14,32.13,1,Two year,DSL,No
-23,48.87,5,One year,No,No
-41,70.61,3,Month-to-month,No,Yes
-46,78.21,0,Two year,DSL,No
-41,50.15,3,One year,No,Yes
-2,32.72,2,Two year,No,Yes
-70,54.23,2,Two year,DSL,Yes
-20,38.56,1,One year,No,Yes
-70,113.06,1,One year,DSL,No
-3,42.1,4,Month-to-month,No,No
-42,59.41,2,Two year,DSL,No
-50,74.19,3,One year,Fiber optic,Yes
-54,45.23,1,One year,DSL,Yes
-59,69.49,1,Month-to-month,Fiber optic,Yes
-50,75.27,3,Two year,No,No
-16,24.91,1,One year,Fiber optic,Yes
-10,114.74,2,Two year,No,No
-47,73.8,4,Two year,No,No
-43,34.61,0,One year,DSL,No
-35,118.24,1,One year,DSL,Yes
-22,36.82,1,Month-to-month,Fiber optic,No
-9,92.75,2,One year,Fiber optic,Yes
-26,68.24,1,Two year,Fiber optic,No
-24,45.76,5,One year,Fiber optic,Yes
-12,57.96,1,Month-to-month,No,Yes
-3,68.12,1,Month-to-month,Fiber optic,Yes
-1,57.09,1,Month-to-month,No,No
-45,44.7,1,Month-to-month,No,Yes
-61,61.61,0,One year,DSL,No
-46,63.58,4,Month-to-month,Fiber optic,Yes
-51,88.78,1,Two year,DSL,No
-22,39.76,2,One year,No,Yes
-54,24.55,2,Two year,Fiber optic,Yes
-54,103.38,0,Two year,No,No
-21,26.93,0,Two year,DSL,Yes
-1,83.14,2,Month-to-month,No,No
-30,74.9,3,Two year,Fiber optic,No
-63,117.5,4,One year,Fiber optic,Yes
-13,38.99,2,Two year,Fiber optic,Yes
-19,108.77,3,One year,Fiber optic,No
-43,33.03,2,One year,Fiber optic,Yes
-19,37.15,3,One year,DSL,No
-60,85.38,5,Two year,DSL,No
-31,36.57,2,Month-to-month,DSL,Yes
-56,78.65,4,Month-to-month,DSL,Yes
-14,87.5,3,Two year,DSL,Yes
-67,32.54,2,Month-to-month,Fiber optic,No
-25,99.02,0,One year,Fiber optic,No
-19,62.31,3,Two year,DSL,No
-31,116.71,1,Two year,Fiber optic,No
-50,21.14,0,One year,No,Yes
-22,27.86,3,One year,No,Yes
-9,82.01,3,Two year,DSL,No
-57,45.72,3,Two year,DSL,No
-39,60.27,2,Month-to-month,No,Yes
-67,110.89,2,Month-to-month,Fiber optic,No
-8,54.38,3,One year,DSL,Yes
-55,25.12,1,One year,Fiber optic,Yes
-39,34.3,2,Month-to-month,Fiber optic,Yes
-54,75.56,2,Month-to-month,No,No
-39,97.48,1,Two year,No,Yes
-6,95.78,4,Month-to-month,DSL,Yes
-25,67.15,3,Two year,Fiber optic,No
-33,43.96,1,Two year,Fiber optic,No
-25,32.85,2,One year,DSL,Yes
-24,42.33,2,One year,Fiber optic,No
-51,40.04,1,Month-to-month,DSL,Yes
-8,110.74,0,Two year,Fiber optic,Yes
-35,60.78,2,Month-to-month,Fiber optic,Yes
-69,31.67,1,Two year,Fiber optic,No
-29,83.81,2,Month-to-month,Fiber optic,Yes
-3,65.72,1,One year,No,No
-9,22.91,0,One year,No,Yes
-68,117.98,1,One year,No,No
-21,114.63,3,Two year,Fiber optic,No
-20,46.26,2,Month-to-month,Fiber optic,No
-61,103.3,2,Two year,Fiber optic,No
-18,65.51,2,Month-to-month,Fiber optic,Yes
-70,87.37,2,Month-to-month,Fiber optic,No
-10,85.34,3,One year,DSL,No
-27,93.19,2,Month-to-month,DSL,Yes
-35,64.05,1,Month-to-month,No,No
-62,34.66,0,Month-to-month,No,No
-42,100.43,2,One year,No,No
-63,64.04,2,Month-to-month,DSL,Yes
-68,64.21,4,One year,DSL,Yes
-16,95.93,3,Month-to-month,No,Yes
-53,88.54,1,One year,DSL,No
-20,118.9,3,Month-to-month,No,No
-68,58.79,2,One year,Fiber optic,Yes
-50,83.49,2,Two year,DSL,Yes
-37,28.38,2,Two year,Fiber optic,Yes
-22,31.26,0,Month-to-month,No,No
-46,45.47,2,Two year,No,No
-68,47.99,1,Month-to-month,No,No
-10,64.62,3,Two year,Fiber optic,No
-26,42.88,2,Month-to-month,No,No
-60,113.61,0,Two year,DSL,No
-52,62.8,0,Two year,Fiber optic,Yes
-41,58.24,1,Month-to-month,DSL,Yes
-51,110.2,1,One year,Fiber optic,No
-28,99.57,3,Month-to-month,Fiber optic,Yes
-16,97.02,3,One year,DSL,No
-24,111.41,1,Month-to-month,Fiber optic,Yes
-62,93.66,4,Two year,Fiber optic,No
-15,50.56,2,Two year,No,Yes
-24,116.13,2,One year,DSL,Yes
-6,22.71,0,Two year,No,Yes
-8,109.71,0,One year,Fiber optic,No
-42,61.94,3,One year,Fiber optic,No
-4,53.77,3,One year,Fiber optic,No
-57,67.46,2,Month-to-month,Fiber optic,Yes
-33,59.98,1,Month-to-month,DSL,No
-44,106.04,0,One year,Fiber optic,No
-45,100.61,0,One year,DSL,No
-71,94.67,3,Month-to-month,DSL,Yes
-20,43.27,3,Two year,DSL,Yes
-20,63.99,1,One year,Fiber optic,No
-60,27.5,5,Month-to-month,DSL,Yes
-41,94.25,3,One year,DSL,Yes
-19,24.22,1,One year,DSL,Yes
-2,59.59,2,One year,No,Yes
-61,35.11,3,One year,No,No
-14,105.21,4,Month-to-month,Fiber optic,No
-3,111.85,1,Month-to-month,DSL,Yes
-68,48.95,1,One year,DSL,Yes
-19,107.24,1,One year,DSL,No
-3,37.8,2,Two year,DSL,Yes
-12,91.11,2,Two year,No,No
-28,45.07,6,Month-to-month,DSL,No
-32,64.55,6,Two year,No,Yes
-36,81.1,1,Month-to-month,DSL,Yes
-25,55.11,2,Two year,No,No
-46,39.78,2,Month-to-month,DSL,Yes
-29,78.79,2,One year,Fiber optic,No
-28,99.4,2,Two year,Fiber optic,Yes
-61,119.58,2,Month-to-month,No,No
-37,52.23,1,Month-to-month,Fiber optic,No
-42,45.76,1,Month-to-month,No,Yes
-21,27.64,3,Month-to-month,Fiber optic,Yes
-43,40.47,1,Two year,Fiber optic,Yes
-48,22.59,4,One year,Fiber optic,No
-28,44.97,3,Month-to-month,No,No
-33,92.6,1,One year,DSL,Yes
-58,31.47,1,One year,No,No
-22,84.63,2,One year,DSL,No
-36,49.49,2,Month-to-month,Fiber optic,Yes
-6,42.89,2,Two year,No,Yes
-53,68.36,4,Two year,No,No
-12,63.62,4,One year,No,Yes
-65,64.68,0,Month-to-month,No,No
-26,31.76,1,Two year,Fiber optic,Yes
-44,76.46,4,One year,No,Yes
-51,110.21,2,Month-to-month,Fiber optic,Yes
-31,20.93,1,Month-to-month,No,No
-15,28.1,3,Month-to-month,No,Yes
-19,78.6,0,Month-to-month,Fiber optic,No
-47,51.86,2,One year,DSL,No
-65,45.19,3,One year,Fiber optic,Yes
-63,118.8,2,One year,DSL,No
-55,50.82,5,One year,No,Yes
-59,112.09,2,Two year,Fiber optic,No
-57,81.68,2,Two year,Fiber optic,Yes
-25,23.03,0,Month-to-month,Fiber optic,Yes
-16,46.59,3,Month-to-month,No,No
-63,27.57,1,Month-to-month,DSL,Yes
-32,73.79,2,Two year,DSL,Yes
-46,110.83,1,Two year,Fiber optic,No
-63,25.26,0,Month-to-month,DSL,No
-59,22.8,5,One year,DSL,Yes
-18,22.93,1,One year,No,No
-67,47.3,1,Two year,DSL,Yes
-58,36.62,2,Two year,No,Yes
-1,116.83,2,Month-to-month,No,No
-39,97.5,2,One year,Fiber optic,No
-2,113.93,2,Two year,No,No
-16,77.99,2,Month-to-month,Fiber optic,No
-46,102.11,4,One year,No,Yes
-27,90.89,3,One year,No,No
-44,49.21,4,Two year,No,No
-6,85.27,4,Two year,No,No
-9,48.93,2,Month-to-month,DSL,No
-48,66.42,1,Two year,Fiber optic,No
-15,102.27,2,Two year,No,Yes
-52,42.07,0,Month-to-month,DSL,Yes
-17,37.49,2,Two year,DSL,Yes
-3,105.16,2,One year,DSL,Yes
-3,66.32,4,One year,Fiber optic,No
-22,37.38,4,One year,Fiber optic,No
-4,51.78,3,One year,No,No
-55,48.06,4,Month-to-month,DSL,No
-5,109.62,3,Month-to-month,DSL,No
-15,67.28,2,One year,No,Yes
-46,112.02,3,One year,Fiber optic,Yes
-39,67.03,5,Month-to-month,No,No
-43,113.94,2,Month-to-month,Fiber optic,Yes
-58,111.65,1,Two year,No,No
-47,76.76,3,One year,DSL,No
-41,98.64,2,Month-to-month,DSL,No
-20,48.71,1,Two year,DSL,Yes
-9,31.55,1,One year,DSL,Yes
-69,80.42,1,Month-to-month,No,No
-65,25.52,2,One year,Fiber optic,No
-47,66.75,3,One year,Fiber optic,No
-54,82.0,0,One year,No,Yes
-35,96.76,3,One year,No,No
-41,109.67,3,One year,DSL,No
-50,40.41,1,Two year,DSL,No
-24,106.55,2,Two year,DSL,Yes
-33,69.63,2,One year,DSL,Yes
-42,82.28,1,Two year,Fiber optic,Yes
-61,66.2,2,One year,Fiber optic,Yes
-28,104.78,2,One year,No,No
-4,50.0,0,Month-to-month,No,Yes
-9,20.81,1,One year,Fiber optic,Yes
-7,102.92,5,Month-to-month,Fiber optic,No
-9,86.16,2,One year,DSL,No
-59,91.65,2,Two year,No,No
-4,32.42,2,Two year,No,No
-51,40.62,0,Two year,DSL,No
-13,82.54,1,One year,No,Yes
-17,94.72,3,One year,Fiber optic,Yes
-18,86.11,3,Two year,No,Yes
-37,79.6,0,Two year,No,No
-46,85.48,0,Month-to-month,DSL,Yes
-43,34.78,1,Month-to-month,Fiber optic,No
-42,65.07,2,One year,DSL,No
-9,52.95,3,One year,DSL,Yes
-42,93.62,2,Two year,Fiber optic,Yes
-7,71.74,1,Two year,Fiber optic,No
-59,92.01,1,Two year,Fiber optic,No
-5,89.48,2,Two year,DSL,Yes
-7,110.52,5,Month-to-month,DSL,No
-14,105.62,4,Two year,DSL,No
-28,25.16,3,One year,DSL,No
-60,86.77,2,Two year,No,Yes
-6,57.35,2,Two year,Fiber optic,No
-14,30.09,1,Month-to-month,Fiber optic,Yes
-30,67.83,3,One year,Fiber optic,Yes
-17,104.32,4,One year,DSL,No
-6,99.64,1,Month-to-month,No,No
-40,30.58,0,Month-to-month,Fiber optic,No
-5,40.23,1,One year,No,Yes
-51,89.49,0,One year,DSL,No
-8,116.82,1,One year,Fiber optic,Yes
-32,27.72,3,One year,No,Yes
-28,28.87,1,Month-to-month,DSL,No
-54,89.56,3,Month-to-month,Fiber optic,No
-55,81.6,1,One year,DSL,Yes
-34,101.11,2,Two year,No,No
-21,39.83,4,One year,No,No
-62,69.43,2,Two year,Fiber optic,No
-53,100.09,2,Two year,Fiber optic,No
-19,58.24,3,One year,Fiber optic,No
-17,59.96,3,One year,No,Yes
-63,23.28,3,Month-to-month,Fiber optic,Yes
-21,99.78,0,One year,DSL,Yes
-11,64.66,2,Month-to-month,Fiber optic,Yes
-34,57.8,2,Month-to-month,No,No
-40,85.54,3,Month-to-month,Fiber optic,No
-6,105.29,2,Month-to-month,Fiber optic,Yes
-67,106.63,3,Two year,Fiber optic,No
-32,54.24,2,One year,Fiber optic,Yes
-46,80.83,3,One year,No,No
-42,58.75,4,One year,No,Yes
-66,103.88,3,Two year,DSL,Yes
-59,99.36,2,Month-to-month,Fiber optic,Yes
-28,86.17,1,One year,DSL,Yes
-4,102.35,1,One year,No,No
-45,70.98,1,Month-to-month,No,No
-57,77.1,3,Month-to-month,DSL,No
-61,36.26,1,One year,Fiber optic,No
-41,90.79,4,Month-to-month,DSL,Yes
-39,48.82,0,Month-to-month,Fiber optic,Yes
-42,76.18,2,One year,Fiber optic,No
-11,20.21,0,Month-to-month,No,No
-4,59.74,6,Month-to-month,No,Yes
-33,81.58,1,One year,No,Yes
-63,83.07,2,One year,No,No
-22,76.37,5,Two year,Fiber optic,Yes
-20,45.2,1,Two year,Fiber optic,Yes
-71,85.44,3,Two year,Fiber optic,No
-39,86.12,2,Month-to-month,No,Yes
-7,78.99,2,Two year,No,No
-39,57.71,2,One year,No,Yes
-3,35.21,3,Two year,DSL,Yes
-65,75.66,3,Two year,No,No
-57,25.19,1,One year,No,Yes
-43,111.62,1,Two year,No,No
-70,55.26,0,One year,No,Yes
-71,48.29,2,One year,Fiber optic,Yes
-27,65.07,1,One year,Fiber optic,Yes
-17,30.38,3,One year,No,No
-20,108.42,2,Two year,Fiber optic,No
-48,117.96,0,Month-to-month,No,No
-18,102.32,2,One year,Fiber optic,No
-41,77.38,1,Two year,DSL,Yes
-36,114.07,3,One year,DSL,Yes
-37,53.04,1,Two year,No,No
-56,66.51,2,Month-to-month,No,No
-45,37.15,6,Month-to-month,Fiber optic,No
-39,62.47,4,Month-to-month,DSL,No
-40,112.76,3,One year,Fiber optic,Yes
-28,86.34,0,Two year,No,Yes
-24,74.57,1,One year,DSL,Yes
-59,73.6,4,One year,Fiber optic,No
-46,83.5,2,One year,DSL,Yes
-27,80.99,2,Month-to-month,No,No
-6,65.25,1,One year,DSL,No
-58,71.08,2,Two year,DSL,Yes
-35,30.13,3,Two year,Fiber optic,Yes
-56,64.34,0,Two year,DSL,No
-33,87.47,0,Two year,DSL,Yes
-47,42.33,2,Month-to-month,No,Yes
-16,47.69,5,One year,Fiber optic,Yes
-13,100.48,1,Two year,Fiber optic,Yes
-41,33.59,2,Month-to-month,No,No
-54,39.55,5,One year,Fiber optic,Yes
-48,101.85,3,Two year,DSL,No
-50,32.09,2,One year,No,No
-9,50.05,1,Month-to-month,DSL,Yes
-54,111.04,1,Two year,No,No
-22,61.29,1,One year,No,Yes
-40,101.75,2,Two year,No,No
-5,96.46,0,Two year,DSL,Yes
-10,22.0,2,Month-to-month,Fiber optic,Yes
-43,41.96,2,Two year,Fiber optic,Yes
-69,111.19,0,Month-to-month,DSL,Yes
-6,52.13,3,One year,Fiber optic,No
-14,60.39,4,Two year,No,Yes
-17,113.48,5,One year,No,No
-51,30.97,2,Two year,Fiber optic,Yes
-32,117.17,1,Two year,Fiber optic,Yes
-57,84.67,2,Month-to-month,DSL,No
-33,82.85,2,Two year,Fiber optic,Yes
+UsageIndex,EngagementScore,Churn
+0.0462,0.2383,Yes
+-0.9266,0.2501,No
+-0.5899,0.8486,No
+-0.5594,0.8082,No
+-0.25,0.8362,Yes
+0.9185,-0.3503,No
+0.5536,0.0287,Yes
+-0.1458,-1.1939,No
+-0.6016,0.2685,Yes
+-0.4267,0.128,Yes
+-0.9836,-0.6339,No
+0.083,0.8988,No
+-0.3526,-0.2053,Yes
+0.4657,0.0325,Yes
+-0.4616,0.2387,Yes
+0.458,-0.151,Yes
+0.242,-0.9531,No
+-0.8218,0.0294,No
+0.0896,-0.4238,Yes
+0.2527,-0.6437,Yes
+0.39,0.8612,No
+-0.3425,0.7799,No
+1.0773,0.2074,No
+-0.3728,0.5023,Yes
+0.4593,0.2121,Yes
+-0.0402,-0.9605,No
+-0.0772,0.4708,Yes
+0.1873,-0.1811,Yes
+0.1482,0.0952,Yes
+0.4741,0.4026,Yes
+-0.3628,-0.5468,Yes
+-0.5363,0.129,Yes
+0.6776,-0.8557,No
+-0.2503,0.463,Yes
+0.6691,-0.5036,Yes
+0.1019,0.5769,Yes
+0.0729,-1.0824,No
+-0.4641,-0.9174,No
+-0.3323,0.2709,Yes
+-0.4424,-0.5247,Yes
+0.148,1.1895,No
+-0.5797,1.045,No
+0.8939,-0.7661,No
+0.752,0.289,Yes
+1.1777,0.3798,No
+-0.6685,0.1503,Yes
+0.8626,-0.9013,No
+-0.8689,0.18,No
+0.6126,-0.599,No
+0.4662,-0.0183,Yes
+-0.2448,-0.4044,Yes
+0.0288,1.0055,No
+1.1044,0.6199,No
+0.0448,-0.9206,No
+0.3241,-0.5787,Yes
+-0.3961,-0.3326,Yes
+1.1223,0.3054,No
+-1.1124,0.1144,No
+0.4339,-0.2091,Yes
+-0.3155,0.4194,Yes
+0.5203,0.2754,Yes
+0.0065,-0.9582,No
+0.3784,0.5003,Yes
+-0.446,0.2397,Yes
+-0.5929,-0.8201,No
+-0.7625,-0.3934,No
+0.1861,-0.5435,Yes
+0.4232,1.1544,No
+-0.8121,0.7369,No
+-0.3009,-0.234,Yes
+0.3417,-0.8743,No
+-0.4846,0.0744,Yes
+0.2158,-0.3339,Yes
+-0.3146,-0.3189,Yes
+0.3637,-0.8256,No
+-0.382,-0.876,No
+-0.9508,0.1962,No
+-0.6912,0.6103,No
+-0.8926,-0.7713,No
+-0.3352,0.2905,Yes
+0.4688,0.9327,No
+0.1667,1.1022,No
+1.0593,0.5375,No
+0.1648,0.4691,Yes
+-0.2312,-0.1279,Yes
+-0.8985,0.3092,No
+-0.9954,0.5709,No
+0.099,-0.0893,Yes
+0.6903,0.6394,No
+0.6041,0.1075,No
+-0.446,1.0332,No
+0.3104,0.0311,Yes
+-0.9687,-0.3881,No
+0.384,-0.0282,Yes
+0.0738,-0.2699,Yes
+-0.7392,-0.5922,No
+0.7627,-0.3074,No
+0.6524,-0.0959,Yes
+-0.5369,0.0629,Yes
+-0.5733,-0.8661,No
+-0.5901,-0.5015,Yes
+-0.6785,-0.6943,No
+0.6214,-0.7603,No
+-0.372,-0.7306,No
+-0.5926,0.2886,Yes
+-0.4874,0.446,Yes
+-0.1197,-1.0579,No
+0.0499,-1.0532,No
+-0.2563,-0.9178,No
+-0.4589,0.8307,No
+0.4973,-0.3607,Yes
+0.925,-0.5977,No
+-0.102,-0.4253,Yes
+0.4493,-0.9467,No
+0.3933,0.3188,Yes
+-0.4064,0.6822,Yes
+-1.3197,-0.2923,No
+0.9357,0.2828,No
+-0.4616,0.0484,Yes
+0.5125,0.1341,Yes
+0.2192,0.5388,Yes
+-0.1103,-0.5218,Yes
+0.5048,0.2632,Yes
+-0.3959,0.3577,Yes
+-0.6007,0.7775,No
+-0.8238,-0.6384,No
+-0.6797,-0.1719,Yes
+0.6883,-0.0964,Yes
+-0.896,0.7863,No
+0.9018,0.1814,No
+-0.2787,0.5874,Yes
+-0.7265,-0.1887,Yes
+-0.3286,0.8202,No
+-0.0409,0.4292,Yes
+0.433,0.0324,Yes
+0.8882,-0.0868,No
+-0.8039,-0.0864,No
+0.1473,0.5236,Yes
+-0.59,-0.5141,No
+-0.2437,-0.5719,Yes
+-0.0202,-1.2813,No
+-0.812,0.1766,No
+0.4799,-0.5303,Yes
+-0.2657,-1.1568,No
+0.4066,0.9658,No
+-0.381,0.2385,Yes
+0.7508,0.2306,No
+-0.2705,0.5082,Yes
+-0.3228,0.0289,Yes
+-0.3669,1.3043,No
+0.2953,-0.2067,Yes
+0.1063,-0.1977,Yes
+0.4879,0.0337,Yes
+0.0995,0.2485,Yes
+0.523,0.0842,No
+-0.3516,0.2663,Yes
+0.6596,-0.8964,No
+0.3125,1.2285,No
+0.2798,-0.383,Yes
+1.1486,0.3397,No
+-0.8728,0.416,No
+0.0872,0.4202,Yes
+0.8032,-0.88,No
+-0.3496,0.9032,No
+-0.3263,-0.7319,Yes
+0.3546,-0.3267,Yes
+0.3323,1.1281,No
+0.2041,-0.4262,Yes
+0.2795,1.0348,No
+0.5741,0.315,Yes
+0.1717,-0.7863,Yes
+0.4144,-1.0259,No
+0.4792,-0.6601,No
+-0.7285,-0.0801,Yes
+-0.2606,-0.6616,Yes
+0.4912,1.1357,No
+-0.0403,0.92,No
+0.2714,1.2646,No
+0.2352,0.2913,Yes
+0.5363,0.9777,No
+-0.4965,0.4883,Yes
+-0.9135,0.2607,No
+-0.6352,0.058,No
+0.8717,0.2224,Yes
+0.1509,0.4864,Yes
+-0.1739,-0.2957,Yes
+-0.5935,-0.9891,No
+0.1627,0.333,Yes
+0.4289,0.6054,Yes
+-1.0766,0.6826,No
+0.1264,0.4401,Yes
+-0.9575,-0.2894,No
+-1.1563,0.462,No
+0.0426,-0.5614,Yes
+-0.4514,-0.3631,Yes
+0.2338,-0.1159,Yes
+-0.5353,0.0801,Yes
+-0.4372,0.6131,Yes
+0.182,0.5196,Yes
+-0.4592,-0.0398,Yes
+0.0625,-1.2017,No
+-0.5397,-0.1026,Yes
+0.3424,-0.4031,Yes
+-0.2862,0.6721,Yes
+0.7544,-0.9657,No
+1.1172,0.3385,No
+0.2879,-0.4492,Yes
+0.6572,0.6879,No
+-0.5015,-0.5388,Yes
+-0.2575,0.9598,No
+0.4628,-0.3581,Yes
+-0.6816,-0.2705,Yes
+0.3387,-0.3831,Yes
+-0.2271,0.2527,Yes
+0.0928,0.8479,No
+-0.2027,-0.1497,Yes
+0.2637,0.2375,Yes
+-0.6153,0.2742,Yes
+0.1218,-1.0302,No
+0.0952,0.2222,Yes
+0.6241,0.1648,Yes
+-0.2455,0.5006,Yes
+-0.8926,0.5728,No
+-0.2751,0.9316,No
+-0.38,-0.7455,Yes
+1.3293,-0.0957,No
+-1.2432,-0.0925,No
+0.0739,0.512,Yes
+0.4262,0.9677,No
+0.2279,-1.0241,No
+-0.6067,-0.7449,No
+-0.1797,-0.859,No
+-0.0924,0.6031,Yes
+-0.5541,-0.6758,No
+0.3222,0.7016,Yes
+1.1708,0.444,No
+-0.1215,1.104,No
+-0.3511,-1.1048,No
+-0.2223,0.4615,Yes
+-0.7666,-0.6331,No
+-0.6015,0.824,No
+-0.3038,0.6105,Yes
+-0.6291,0.0482,Yes
+0.9459,0.0655,No
+-0.2899,0.4619,Yes
+0.8685,-0.6257,No
+-0.8772,-0.4647,No
+-0.0134,-0.5269,Yes
+-0.4909,0.0799,Yes
+0.1476,-0.3489,Yes
+-0.5134,1.1016,No
+0.1842,-0.9287,No
+-0.2577,1.0667,No
+0.4956,0.4391,Yes
+-0.042,0.4137,Yes
+-0.4047,0.3391,Yes
+0.6785,-0.1781,No
+-1.0071,-0.0563,No
+0.244,-0.397,Yes
+-0.0793,-0.4705,Yes
+-0.4601,0.1653,Yes
+0.4097,0.1341,Yes
+0.4828,0.752,No
+-0.4107,-0.5318,Yes
+0.1918,0.4043,Yes
+0.2064,1.0885,No
+-0.2853,0.9171,No
+-0.6133,-0.1778,Yes
+1.2495,-0.3563,No
+0.4542,0.9087,No
+-1.0764,0.3855,No
+0.3882,0.2486,Yes
+0.0536,0.5336,Yes
+0.0195,-0.6105,Yes
+-0.5323,0.6552,No
+-0.0962,-0.2285,Yes
+-0.1572,-0.2559,Yes
+0.3922,0.3342,Yes
+-0.5165,0.9993,No
+-0.2937,-0.3204,Yes
+-0.8281,0.3679,No
+-0.7015,-0.5571,Yes
+-1.0636,-0.1803,No
+-0.1591,-0.5844,Yes
+0.3256,-0.1857,Yes
+0.9882,-0.8254,No
+-0.272,-0.8354,No
+0.918,-0.441,No
+0.8804,0.8038,No
+0.8235,-0.4372,No
+0.9968,-0.5737,No
+1.0035,-0.1403,No
+1.152,-0.3512,No
+0.9254,-0.1549,No
+-0.2855,0.5171,Yes
+-0.2797,-0.2535,Yes
+0.6486,-0.5519,No
+0.3213,0.562,Yes
+0.1859,0.5003,Yes
+-0.166,-1.0372,No
+-0.705,-0.7685,No
+-0.3026,0.492,Yes
+0.8003,0.8622,No
+-0.119,0.556,Yes
+-0.5065,0.0434,Yes
+-0.977,-0.4563,No
+-0.355,0.4271,Yes
+-0.7621,0.7241,No
+0.0976,-0.6461,Yes
+0.0631,-0.4105,Yes
+-0.342,0.3456,Yes
+0.31,0.8925,No
+-1.1064,-0.098,No
+-0.1282,-1.0464,No
+-0.0773,-0.5704,Yes
+0.7807,0.6686,No
+-0.799,0.2923,No
+0.1852,-0.9422,No
+-0.2235,0.0552,Yes
+0.4208,-0.0042,Yes
+-0.7396,0.8226,No
+-0.8318,0.7015,No
+0.9221,-0.5484,No
+0.3855,0.3845,Yes
+-0.451,0.1528,Yes
+-0.2271,-0.3748,Yes
+-0.3232,-0.7462,No
+-0.8478,0.0372,No
+1.1261,-0.1823,No
+-0.4984,-0.0097,Yes
+0.0816,-0.5251,Yes
+-0.4908,-0.6508,No
+-0.3367,-0.8515,No
+0.862,-0.2069,No
+-0.7991,0.2785,No
+-0.2475,-0.9018,No
+-0.5684,0.3021,Yes
+1.2204,-0.1079,No
+0.9642,-0.2165,No
+0.1242,-1.0402,No
+-0.4221,0.373,Yes
+-0.1154,1.1351,No
+0.4709,0.0786,Yes
+-0.3423,-1.004,No
+-0.1784,-0.3364,Yes
+0.2015,0.3681,Yes
+0.3954,-0.3759,Yes
+0.159,-0.9045,No
+0.2547,-0.5127,Yes
+0.3547,0.9302,No
+-1.2176,0.7028,No
+-0.8143,0.6524,No
+-0.5913,0.8745,No
+0.7197,-0.6189,No
+-0.4505,0.7931,No
+0.2833,-0.7603,No
+0.8516,0.0982,No
+-0.2331,1.107,No
+0.8214,0.1531,No
+-0.9512,0.0876,No
+0.1126,0.6071,Yes
+-0.8359,0.1783,No
+0.1367,-0.9392,No
+-0.0823,-0.5541,Yes
+-0.5177,-0.5956,Yes
+-0.2274,0.5416,Yes
+0.5724,0.7492,No
+0.3955,-0.8261,No
+-1.0627,0.1138,No
+0.2101,-0.1769,Yes
+-0.155,-0.3687,Yes
+0.4441,-0.2847,Yes
+-0.9213,0.0963,No
+0.1275,-1.1583,No
+-0.5029,0.4931,Yes
+0.0797,-0.5041,Yes
+0.5495,-0.5633,No
+-1.2634,-0.0772,No
+0.1303,0.475,Yes
+-0.3311,-0.1606,Yes
+1.2061,0.0019,No
+0.374,-0.2616,Yes
+0.1979,0.3526,Yes
+0.6432,-0.4488,No
+-0.157,-0.7833,No
+-0.4857,-0.9634,No
+-1.1658,-0.4694,No
+-0.9398,-0.1846,No
+0.7303,-0.535,No
+-0.5642,0.0134,Yes
+-0.5102,0.1823,Yes
+0.2052,-0.1759,Yes
+0.8836,-0.2223,No
+0.4786,0.0433,Yes
+-0.0311,0.4715,Yes
+0.4529,0.2667,Yes
+-0.753,0.847,No
+-1.1014,-0.3029,No
+-0.3177,0.8567,No
+-0.2754,-0.4797,Yes
+-1.1453,0.2057,No
+0.5969,-0.0144,Yes
+-0.4054,-0.3029,Yes
+0.7423,-0.9213,No
+0.2347,-0.5112,Yes
+0.6848,0.4199,Yes
+-0.2508,-0.2745,Yes
+1.1743,-0.19,No
+-0.353,0.3721,Yes
+0.7176,-0.404,No
+-0.594,0.0447,Yes
+-0.1545,-1.3748,No
+0.7126,0.3535,No
+-0.5523,0.1242,Yes
+0.3659,-0.3961,Yes
+-0.5218,-0.8711,No
+1.1122,0.2176,No
+0.1617,-0.4363,Yes
+0.2071,-1.0178,No
+-0.4792,0.226,Yes
+-0.0539,0.6407,Yes
+0.2049,0.8444,No
+-0.0611,-0.5039,Yes
+0.7517,-0.5928,No
+-0.1022,0.5508,Yes
+-0.0484,1.0509,No
+0.7845,0.5293,No
+0.1111,-0.6026,Yes
+0.4575,-0.4979,No
+-0.4749,0.27,Yes
+0.1579,0.161,Yes
+-0.7747,0.2787,No
+-0.5916,-0.0601,Yes
+-0.1796,0.5462,Yes
+-0.3796,-0.9655,No
+0.2055,0.4762,Yes
+-0.0767,1.0202,No
+0.5562,-0.5482,Yes
+0.298,-0.0127,Yes
+0.4246,0.3638,Yes
+-0.7613,-0.416,No
+1.0841,-0.0564,No
+0.3685,-0.0885,Yes
+0.8653,-0.2729,No
+1.0078,-0.2319,No
+0.008,0.6399,Yes
+0.8943,0.2369,No
+0.4339,-0.8791,No
+-0.7523,-0.5889,No
+0.0229,0.5553,Yes
+0.3941,-0.2211,Yes
+-0.1064,-0.419,Yes
+-0.0452,0.0525,Yes
+0.3767,-0.0916,Yes
+0.0138,0.2966,Yes
+-1.1217,-0.2545,No
+-0.757,-0.2057,Yes
+-0.3991,0.146,Yes
+-0.9907,-0.0626,No
+0.3828,0.2787,Yes
+0.6209,0.064,Yes
+-0.3095,0.4047,Yes
+0.2177,1.0907,No
+0.2443,-0.7521,No
+0.5038,0.1004,Yes
+-0.2629,0.0903,Yes
+0.4562,0.4972,No
+0.4963,0.4443,Yes
+0.5937,0.8828,No
+0.9828,0.3736,No
+0.298,0.8901,No
+0.6569,-0.3479,Yes
+0.6208,0.0295,Yes
+-0.4472,0.3244,Yes
+-0.2333,0.6693,Yes
+0.4236,-0.1245,Yes
+0.6673,0.4212,Yes
+0.5584,0.3422,Yes
+-0.3855,-0.0253,Yes
+-0.8201,0.7019,No
+-1.0422,0.1409,No
+-0.4973,-0.5516,Yes
+-0.7399,-0.3556,No
+-0.3607,-1.1139,No
+-0.4283,0.858,No
+0.181,0.7469,Yes
+0.3992,0.6323,Yes
+-0.1174,1.116,No
+-0.2481,-0.2595,Yes
+-0.2093,-0.5327,Yes
+-0.8064,0.5617,No
+-0.2822,-0.1456,Yes
+0.2198,-0.9839,No
+0.1887,-0.2691,Yes
+0.3505,-0.7875,No
+-0.7364,0.0976,No
+-0.3617,-0.7875,No
+-0.4323,-1.0978,No
+0.973,-0.1332,No
+0.8587,-0.9496,No
+0.4133,0.0854,Yes
+0.7249,-0.5735,No
+1.0557,0.2299,No
+0.5847,0.9343,No
+-0.7248,0.4063,No
+-0.6379,-0.2633,Yes
+-0.0387,0.4882,Yes
+-1.1865,0.1756,No
+-1.0335,0.3265,No
+-0.9096,0.1463,No
+-0.0572,1.0069,No
+0.0013,1.1576,No
+0.5364,0.13,Yes
+-0.8811,0.0724,No
+0.0913,-0.81,Yes
+-0.4122,0.5895,Yes
+0.6294,0.7279,No
+0.8405,0.2706,No
+0.5951,0.8487,No
+-0.3291,-0.2199,Yes
+0.0132,-0.5514,Yes
+0.0365,-0.8298,No
+0.8657,-0.3267,No
+1.1299,-0.6721,No
+-0.5109,0.2092,Yes
+-0.9505,0.6536,No
+-1.1527,0.1472,No
+-0.8562,-0.4345,No
+-0.3694,0.0937,Yes
+0.3842,-0.5846,Yes
+-0.7005,0.5609,No
+-0.4914,1.0985,No
+0.5551,-0.9208,No
+0.5464,-0.0258,Yes
+-0.9329,-0.1337,No
+-0.198,1.0919,No
+-0.4026,0.2219,Yes
+-0.1749,0.5167,Yes
+0.2052,-0.4362,Yes
+-0.8601,-0.5252,No
+0.3012,-0.4059,Yes
+-0.9162,0.1673,No
+-0.1346,0.4264,Yes
+0.0009,-0.4753,Yes
+-1.0415,0.1869,No
+0.0821,0.3442,Yes
+0.3038,0.4445,Yes
+0.3709,-0.0617,Yes
+-0.1633,-0.255,Yes
+0.156,0.6284,Yes
+0.6291,0.8619,No
+0.4362,0.1543,Yes
+0.6369,-0.4282,No
+-0.237,0.1459,Yes
+-0.8772,-0.5581,No
+0.2082,0.3895,Yes
+0.5276,0.2004,Yes
+0.2809,0.5622,Yes
+-0.1703,0.42,Yes
+0.6693,-0.7506,No
+-0.5758,0.6247,No
+0.2849,-0.1661,Yes
+-0.1336,-0.4249,Yes
+0.6754,0.1442,No
+-0.6863,-0.5704,No
+0.3342,-0.0436,Yes
+0.2889,-0.8823,No
+0.6481,-0.2887,Yes
+-0.2751,-0.5896,Yes
+1.1288,-0.5106,No
+-0.2695,0.5504,Yes
+-0.1311,0.6111,Yes
+0.9025,0.6686,No
+0.5074,-0.2883,Yes
+0.7625,-0.6834,No
+0.2623,-0.3878,Yes
+-0.6802,-0.1173,Yes
+0.7943,0.4412,No
+-0.0116,0.5003,Yes
+0.7569,0.7492,No
+0.4444,0.8528,No
+1.0113,0.3424,No
+0.3772,0.8241,No
+-0.4978,0.2522,Yes
+-0.5494,-0.5922,No
+-0.547,-0.2342,Yes
+-0.09,-0.3894,Yes
+0.1216,0.3167,Yes
+0.4115,0.0692,Yes
+-1.2208,0.1828,No
+0.9846,-0.0694,No
+0.4589,0.2292,Yes
+-0.6966,0.1443,Yes
+0.699,0.5827,No
+-0.1614,0.4326,Yes
+1.1416,0.2751,No
+0.1901,0.4741,Yes
+-0.7781,-0.725,No
+-0.3143,0.2637,Yes
+-0.628,-0.1165,Yes
+0.3143,-0.3966,Yes
+0.0452,0.4125,Yes
+-0.5807,0.3692,Yes
+-0.7206,-0.5054,No
+-0.0852,0.8383,No
+-0.2205,0.1897,Yes
+-0.8999,-0.2402,No
+-0.8701,0.2338,No
+-0.2552,-0.5233,Yes
+1.0138,-0.0555,No
+-0.8561,-0.3509,No
+0.4275,-0.374,Yes
+-0.579,-0.6008,No
+0.1253,0.564,Yes
+-0.2129,1.0152,No
+0.4543,0.1947,Yes
+1.1273,-0.1829,No
+-0.3849,-1.065,No
+0.5578,-0.251,Yes
+-0.0095,-0.9126,No
+-0.5337,-0.1337,Yes
+0.797,0.983,No
+0.7218,-0.4913,No
+0.778,0.6474,No
+0.176,-0.5937,Yes
+0.1694,-0.8134,No
+-0.3437,-0.2723,Yes
+-0.1265,-0.9202,No
+0.0603,-1.001,Yes
+-0.2058,-0.6809,Yes
+0.3544,-1.0323,No
+0.5232,-0.0433,Yes
+0.6368,-0.3128,Yes
+0.0795,-0.2629,Yes
+0.4176,0.2813,Yes
+0.6449,-0.2652,Yes
+0.4837,0.3792,Yes
+1.2733,-0.0198,No
+0.9691,0.5868,No
+-0.5454,-0.1419,Yes
+0.9077,0.7364,No
+-0.0735,-0.538,Yes
+0.4366,-0.2406,Yes
+0.0767,-0.5211,Yes
+0.3683,-0.0326,Yes
+-0.0975,0.4198,Yes
+0.0887,0.6671,No
+-0.7642,0.496,No
+0.3276,-0.3614,Yes
+-0.6356,0.0541,Yes
+0.4843,-0.3223,Yes
+-0.6209,0.2654,No
+1.1728,0.2576,No
+0.9766,0.1785,No
+0.483,0.1461,Yes
+0.0968,0.2605,Yes
+-0.3629,-0.191,Yes
+0.0173,0.6531,Yes
+0.3176,-0.0675,Yes
+-0.4155,-0.4157,Yes
+0.3778,0.4628,Yes
+0.8848,0.4976,No
+-0.8421,-0.227,No
+-0.7585,0.7437,No
+-0.896,-0.5656,No
+-0.4242,0.3439,Yes
+0.719,-0.5897,No
+-0.8455,0.7084,No
+0.1366,-0.4068,Yes
+0.4717,-0.3128,Yes
+-0.2854,-0.724,Yes
+0.0115,0.4849,Yes
+0.7982,-0.1244,Yes
+-0.2412,0.1462,Yes
+-1.1833,-0.2025,No
+-0.7384,-0.0634,No
+0.4883,0.9063,No
+1.0818,0.2251,No
+-0.4636,-0.3359,Yes
+0.3143,-0.1941,Yes
+-0.9601,0.1404,No
+-0.4429,-0.6382,No
+-0.5777,0.0768,Yes
+-0.1313,0.0141,Yes
+-0.5405,-0.6619,No
+-0.2041,0.9155,No
+-0.9837,0.6124,No
+-0.7209,0.2265,Yes
+0.1462,-1.018,No
+-0.2227,0.7027,Yes
+-0.1762,-0.677,Yes
+-0.2401,-0.4956,Yes
+-0.3076,-0.3269,Yes
+0.381,0.3393,Yes
+0.039,-0.7086,Yes
+1.1719,-0.6724,No
+-0.5713,0.591,No
+0.8132,-0.6024,No
+-0.0757,-0.436,Yes
+-0.1928,-0.7133,Yes
+0.2993,-0.2998,Yes
+0.6261,-0.6262,No
+-1.1868,0.2151,No
+-0.5209,-0.3283,Yes
+-0.3613,0.6002,No
+-0.3172,-0.1189,Yes
+-0.3329,0.8649,No
+0.7338,-0.1474,Yes
+0.6625,0.5784,No
+0.2105,0.6002,Yes
+-0.0477,-0.6396,Yes
+0.4995,-0.8055,No
+0.2701,0.7785,No
+-0.7925,-0.2979,No
+0.7178,0.1485,No
+0.408,0.6749,No
+0.4836,0.1645,Yes
+0.3162,1.0102,No
+1.2231,-0.4085,No
+1.0437,-0.3015,No
+0.5733,0.5531,Yes
+-0.5359,-0.9369,No
+0.927,0.5785,No
+0.2679,0.0619,Yes
+-0.8334,0.9149,No
+0.0082,1.1964,No
+0.1894,-0.7906,No
+0.6361,-0.4536,Yes
+0.8212,0.7798,No
+0.0047,0.5586,Yes
+0.5814,0.307,No
+0.5767,0.7696,No
+-0.4891,-0.9526,No
+0.3818,0.005,Yes
+0.1302,0.7967,No
+-0.2392,-1.0042,No
+-0.3845,-0.2666,Yes
+-0.2635,0.829,No
+0.4091,-0.9352,No
+-0.4411,0.0027,Yes
+0.4212,0.4741,Yes
+0.4494,-0.3718,Yes
+-0.6157,1.0427,No
+0.9609,0.0311,No
+-0.3775,-0.6883,Yes
+-0.7052,-0.2457,No
+-0.3422,-0.4436,Yes
+-0.0027,-0.3089,Yes
+-0.6587,0.6078,No
+0.3085,-0.525,Yes
+-0.8167,-0.8184,No
+-0.0763,-1.0931,No
+0.1777,0.5932,Yes
+-0.2517,-0.3269,Yes
+0.7148,-0.7967,No
+0.3764,0.4037,Yes
+-0.6589,-0.759,No
+-0.3798,0.5905,No
+-1.0294,-0.5375,No
+0.781,0.3452,No
+0.4247,0.2093,Yes
+-0.5412,0.6814,No
+0.7579,-0.5601,No
+0.2571,0.9245,No
+0.9886,0.4466,No
+-0.4181,-0.0776,Yes
+0.5223,0.8321,No
+-0.2228,1.0758,No
+0.1679,-0.5733,Yes
+-0.6426,-0.5379,No
+0.7257,-0.4973,No
+-0.3259,-0.4221,Yes
+0.6101,-0.7754,No
+-0.6192,0.0149,Yes
+-0.3374,-0.4093,Yes
+0.0837,0.4545,Yes
+0.6687,-0.0127,Yes
+0.6592,-0.2366,Yes
+0.2157,0.9663,No
+0.3699,0.5218,Yes
+-1.0087,-0.6581,No
+-0.0062,0.492,Yes
+0.7823,0.5509,No
+-0.7817,0.8908,No
+-0.1766,0.2471,Yes
+-0.5405,-0.085,Yes
+-0.6785,-0.6495,No
+0.3876,-0.1323,Yes
+0.5052,-0.2261,Yes
+-0.0842,-0.1479,Yes
+-0.5208,-0.0436,Yes
+-0.4294,-0.1848,Yes
+-0.3108,0.1127,Yes
+-0.1809,-0.1125,Yes
+0.4013,-1.0493,No
+-0.4378,-0.9697,No
+0.4604,-0.7964,No
+0.2747,0.7665,No
+0.2851,0.6435,No
+0.1664,-0.6497,Yes

@@ -38,6 +38,7 @@ _TEMPLATE_KEYWORDS: dict[str, list[str]] = {
 _EVENT_PLAN_CREATED = "planner.plan_created"
 _EVENT_LLM_CALL_REQUESTED = "planner.llm_call_requested"
 _EVENT_LLM_SUGGESTIONS_VALIDATED = "planner.llm_suggestions_validated"
+_EVENT_SUGGESTION_APPLIED = "planner.suggestion_applied"
 
 
 class PlannerException(Exception):
@@ -203,6 +204,58 @@ class Planner:
             constraints=plan.constraints,
             metadata={**plan.metadata, "enrichments": suggestions},
         )
+
+    # ── Correction-loop helpers ────────────────────────────────────────────────
+
+    def build_enriched_plan(self, plan: Plan, suggestions: set[str] | list[str]) -> Plan:
+        """
+        Build a plan carrying the CUMULATIVE, deduplicated set of validated
+        suggestions in metadata["enrichments"]. The adapter rebuilds the whole
+        preprocessing/model pipeline from this set, so passing the same suggestion
+        across turns can never stack — application is idempotent.
+
+        This does NOT publish any event: the enriched plan must first be
+        re-validated by the Evaluator before anything is applied or re-executed.
+        """
+        return Plan(
+            pipeline_id=plan.pipeline_id,
+            steps=plan.steps,
+            constraints=plan.constraints,
+            metadata={**plan.metadata, "enrichments": sorted(set(suggestions))},
+        )
+
+    def publish_suggestion_applied(
+        self,
+        plan: Plan,
+        applied_now: list[str] | set[str],
+        applied_cumulative: list[str] | set[str],
+        auc_before: float,
+        auc_after: float,
+        threshold: float,
+    ) -> None:
+        """
+        Record that validated suggestions were applied and re-evaluated this turn.
+
+        Emitted AFTER the enriched plan passed evaluator.validate_plan, was
+        re-trained, and re-evaluated — so the payload carries BOTH the AUC that
+        triggered the turn (auc_before) and the measured effect (auc_after). The
+        Evaluator is never bypassed: validate_plan still fires before the
+        re-training (see run_correction_loop).
+        """
+        self._bus.publish(Event(
+            type=_EVENT_SUGGESTION_APPLIED,
+            source="planner",
+            payload={
+                "pipeline_id": plan.pipeline_id,
+                "applied_now": sorted(set(applied_now)),
+                "applied_cumulative": sorted(set(applied_cumulative)),
+                "auc_before": auc_before,
+                "auc_after": auc_after,
+                "delta_auc": round(auc_after - auc_before, 6),
+                "threshold": threshold,
+                "passed": auc_after >= threshold,
+            },
+        ))
 
     # ── Phase-1 deterministic plan ────────────────────────────────────────────
 

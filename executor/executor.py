@@ -79,6 +79,10 @@ class Executor:
     def _dispatch(self, plan: Plan) -> dict:
         tools_used = {step.tool for step in plan.steps}
         if tools_used <= _SKLEARN_TOOLS:
-            return self._adapter.run_pipeline(plan.steps, self._data_path)
+            return self._adapter.run_pipeline(
+                plan.steps,
+                self._data_path,
+                enrichments=plan.metadata.get("enrichments", []),
+            )
         unsupported = tools_used - _SKLEARN_TOOLS
         raise ExecutorError(f"No adapter for tools: {unsupported}")

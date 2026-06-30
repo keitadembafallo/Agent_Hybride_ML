@@ -1,5 +1,22 @@
 {
-  "ffbef11d-1a03-4d6c-bf2e-fc09973ff02c": {
-    "llm_calls_made": 2
+  "bb58ef3c-77f9-4c44-a354-fe8946bd6e25": {
+    "llm_calls_made": 1,
+    "status": "completed",
+    "best_model": "HistGradientBoosting",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.46648125,
+        "log_loss": 0.6940495255422638
+      },
+      "HistGradientBoosting": {
+        "auc": 0.9806281249999999,
+        "log_loss": 0.23745495131434624
+      }
+    },
+    "eval_status": "PASS",
+    "auc": 0.9806281249999999,
+    "f1": 0.927860696517413,
+    "log_loss": 0.23745495131434624,
+    "threshold": 0.75
   }
 }
