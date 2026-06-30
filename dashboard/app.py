@@ -146,6 +146,8 @@ class PipelineView:
     llm_logged: list[dict[str, Any]] = field(default_factory=list)
     validated: list[dict[str, Any]] = field(default_factory=list)
     rejected: list[dict[str, Any]] = field(default_factory=list)
+    drift_events: list[dict[str, Any]] = field(default_factory=list)
+    drift_halts: list[dict[str, Any]] = field(default_factory=list)
 
 
 def build_pipeline_view(
@@ -181,6 +183,8 @@ def build_pipeline_view(
     view.llm_logged = [e.get("payload", {}) for e in _all(events, "llm.call_logged")]
     view.validated = [e.get("payload", {}) for e in _all(events, "planner.llm_suggestions_validated")]
     view.rejected = [e.get("payload", {}) for e in _all(events, "llm.suggestions_rejected")]
+    view.drift_events = [e.get("payload", {}) for e in _all(events, "evaluator.drift_detected")]
+    view.drift_halts = [e.get("payload", {}) for e in _all(events, "evaluator.drift_halt")]
 
     # --- Synthèse d'état, avec fallbacks events <-> state ---
     last_eval = _last(events, "evaluator.eval_done")
@@ -273,6 +277,10 @@ def _payload_summary(ev: dict[str, Any]) -> str:
         return f"rejected={p.get('rejected')} · reason={p.get('reason')}"
     if etype == "planner.llm_suggestions_validated":
         return f"suggestions={p.get('suggestions')}"
+    if etype == "evaluator.drift_detected":
+        return f"features={p.get('features')} · max {p.get('max_feature')} PSI={p.get('max_psi')}"
+    if etype == "evaluator.drift_halt":
+        return f"ARRÊT PRÉVENTIF · features={p.get('features')} · max PSI={p.get('max_psi')}"
     if etype == "planner.suggestion_applied":
         return (
             f"applied={p.get('applied_now')} · "
@@ -393,6 +401,31 @@ def render_detail(view: PipelineView) -> None:
         rows = [{"rejected": r.get("rejected"), "reason": r.get("reason")} for r in view.rejected]
         st.markdown("**Rejets (détail) :**")
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+    # Dérive (affichée UNIQUEMENT si un événement de dérive est présent).
+    if view.drift_events or view.drift_halts:
+        st.markdown("### Dérive (PSI)")
+        if view.drift_halts:
+            halt = view.drift_halts[-1]
+            st.error(
+                f"🛡️ Arrêt préventif sur dérive sévère — features "
+                f"{halt.get('features')}, max PSI {halt.get('max_psi')} "
+                f"≥ halt {halt.get('halt_threshold')}. "
+                "Garde-fou déclenché (succès, pas une panne) : pipeline suspendu "
+                "avant entraînement."
+            )
+        for drift in view.drift_events:
+            thr = drift.get("threshold")
+            st.warning(
+                f"⚠️ Dérive détectée — feature(s) {drift.get('features')}, "
+                f"max {drift.get('max_feature')} PSI {drift.get('max_psi')} "
+                f"> seuil {thr}"
+            )
+            psi = drift.get("psi") or {}
+            if psi:
+                rows = [{"feature": f, "PSI": v, "seuil": thr, "dérive": v >= (thr or 0.2)}
+                        for f, v in psi.items()]
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
     # Timeline complète.
     st.markdown("### Timeline complète")

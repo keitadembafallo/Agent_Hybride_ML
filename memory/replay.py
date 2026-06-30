@@ -44,6 +44,8 @@ _TECH_FAIL_TYPES = frozenset({_TECH_FAIL_EXECUTION, _TECH_FAIL_VALIDATION})
 # les sections.
 MARKER_FAILURE_POINT = "POINT DE DÉFAILLANCE"
 MARKER_NO_TECH_FAIL = "aucune défaillance technique"
+MARKER_DRIFT = "DÉRIVE"
+MARKER_PREVENTIVE_HALT = "ARRÊT PRÉVENTIF SUR DÉRIVE"
 MARKER_PROMPT_START = "--- CONTEXTE LLM (prompt) ---"
 MARKER_PROMPT_END = "--- FIN PROMPT ---"
 MARKER_RESPONSE_START = "--- RÉPONSE LLM ---"
@@ -78,12 +80,28 @@ class FailurePoint:
 
 
 @dataclass
+class DriftInfo:
+    """Dérive des données détectée (PSI), informationnelle — pas une panne."""
+
+    features: list[str]
+    psi: dict[str, float]
+    threshold: float
+    max_feature: str | None = None
+    max_psi: float | None = None
+
+
+@dataclass
 class ReplayResult:
     pipeline_id: str
     events: list[ReplayEvent] = field(default_factory=list)
 
     has_technical_failure: bool = False
     failure: FailurePoint | None = None
+
+    # Dérive : catégorie SÉPARÉE des défaillances techniques.
+    drift: DriftInfo | None = None
+    preventive_halt: bool = False          # arrêt préventif garde-fou (succès)
+    halt_info: dict[str, Any] | None = None
 
     final_business_status: str = "UNKNOWN"   # PASS | FAIL | UNKNOWN
     final_auc: float | None = None
@@ -215,6 +233,16 @@ def _payload_summary(etype: str, p: dict[str, Any]) -> str:
         )
     if etype == "planner.llm_suggestions_validated":
         return f"suggestions={p.get('suggestions')}"
+    if etype == "evaluator.drift_detected":
+        return (
+            f"features={p.get('features')}, max={p.get('max_feature')} "
+            f"PSI={p.get('max_psi')} (seuil {p.get('threshold')})"
+        )
+    if etype == "evaluator.drift_halt":
+        return (
+            f"ARRÊT PRÉVENTIF — features={p.get('features')}, "
+            f"max PSI={p.get('max_psi')} ≥ halt {p.get('halt_threshold')}"
+        )
     if etype == "planner.suggestion_applied":
         return (
             f"applied={p.get('applied_now')}, "
@@ -309,6 +337,15 @@ def _render_text(result: ReplayResult) -> str:
         else:
             out.append("     Validation du plan refusée par l'Evaluator.")
             out.append(f"     Cause : {f.cause}")
+    elif result.preventive_halt:
+        # Catégorie distincte : succès du garde-fou, PAS une panne.
+        info = result.halt_info or {}
+        out.append(f"  🛡️ {MARKER_PREVENTIVE_HALT} (garde-fou — succès, pas une panne)")
+        out.append(
+            f"     features={info.get('features')}, "
+            f"max PSI={info.get('max_psi')} ≥ halt {info.get('halt_threshold')}"
+        )
+        out.append("     Le pipeline a été suspendu AVANT entraînement sur dérive sévère.")
     else:
         out.append(
             f"  ✅ {MARKER_NO_TECH_FAIL} ; "
@@ -318,6 +355,17 @@ def _render_text(result: ReplayResult) -> str:
             out.append(
                 f"     AUC finale = {_fmt(result.final_auc)} "
                 f"(seuil {_fmt(result.threshold)}), best_model = {result.best_model}"
+            )
+
+    # ── Dérive détectée (informationnelle ; au-dessus du verdict de séquence) ──
+    if result.drift is not None and result.drift.features:
+        out.append("")
+        for feat in result.drift.features:
+            val = result.drift.psi.get(feat)
+            val_s = f"{val:.2f}" if isinstance(val, (int, float)) else "—"
+            out.append(
+                f"  ⚠️ {MARKER_DRIFT} : feature {feat}, "
+                f"PSI={val_s} > seuil {result.drift.threshold}"
             )
     out.append("")
     out.append(_THIN)
@@ -380,9 +428,11 @@ def replay_pipeline(pipeline_id: str, source: Any) -> ReplayResult:
     result.failure = _detect_failure(raw)
     result.has_technical_failure = result.failure is not None
 
-    # Statut métier (dernier eval_done) + best_model + appels LLM.
+    # Statut métier (dernier eval_done) + best_model + appels LLM + dérive.
     last_eval = None
     last_job = None
+    last_drift = None
+    halt_payload = None
     for ev in raw:
         etype = ev.get("type")
         p = ev.get("payload", {}) or {}
@@ -392,6 +442,10 @@ def replay_pipeline(pipeline_id: str, source: Any) -> ReplayResult:
             last_job = p
         elif etype == "llm.call_logged":
             result.llm_calls.append(p)
+        elif etype == "evaluator.drift_detected":
+            last_drift = p
+        elif etype == "evaluator.drift_halt":
+            halt_payload = p
 
     if last_eval is not None:
         result.final_business_status = last_eval.get("status", "UNKNOWN")
@@ -399,6 +453,20 @@ def replay_pipeline(pipeline_id: str, source: Any) -> ReplayResult:
         result.threshold = last_eval.get("threshold")
     if last_job is not None:
         result.best_model = last_job.get("best_model")
+
+    # Dérive (catégorie séparée des défaillances techniques).
+    if last_drift is not None:
+        result.drift = DriftInfo(
+            features=list(last_drift.get("features", [])),
+            psi=dict(last_drift.get("psi", {})),
+            threshold=last_drift.get("threshold", 0.2),
+            max_feature=last_drift.get("max_feature"),
+            max_psi=last_drift.get("max_psi"),
+        )
+    if halt_payload is not None:
+        # Arrêt préventif = succès du garde-fou, jamais une défaillance technique.
+        result.preventive_halt = True
+        result.halt_info = halt_payload
 
     result.text = _render_text(result)
     return result

@@ -18,10 +18,13 @@ import pytest
 from bus.event_bus import Event
 from memory.event_store import EventStore
 from memory.replay import (
+    MARKER_DRIFT,
     MARKER_FAILURE_POINT,
     MARKER_NO_TECH_FAIL,
+    MARKER_PREVENTIVE_HALT,
     MARKER_PROMPT_START,
     MARKER_RESPONSE_START,
+    DriftInfo,
     FailurePoint,
     ReplayResult,
     replay_pipeline,
@@ -334,3 +337,90 @@ class TestEdgeCases:
         types = [e.type for e in rr.events]
         assert types[0] == "planner.plan_created"
         assert types[-1] == "evaluator.eval_done"
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Dérive (PSI) — catégorie SÉPARÉE des défaillances techniques
+# ═══════════════════════════════════════════════════════════════════════════
+
+DRIFT_ID = "pipe-drift"
+HALT_ID = "pipe-drift-halt"
+
+
+def _drift_events() -> list[Event]:
+    pid = DRIFT_ID
+    return [
+        _ev(pid, "planner.plan_created", "planner", {
+            "template": "t", "steps": ["clean", "train"],
+            "constraints": {"max_llm_calls": 0, "min_auc_threshold": 0.75},
+        }, 0),
+        _ev(pid, "evaluator.drift_detected", "evaluator", {
+            "features": ["Feature_A"],
+            "psi": {"Feature_A": 0.34},
+            "threshold": 0.2,
+            "max_feature": "Feature_A",
+            "max_psi": 0.34,
+        }, 1),
+    ]
+
+
+def _halt_events() -> list[Event]:
+    pid = HALT_ID
+    return [
+        _ev(pid, "planner.plan_created", "planner", {
+            "template": "t", "steps": ["clean", "train"],
+            "constraints": {"max_llm_calls": 0, "min_auc_threshold": 0.75},
+        }, 0),
+        _ev(pid, "evaluator.drift_detected", "evaluator", {
+            "features": ["Feature_A"], "psi": {"Feature_A": 0.51},
+            "threshold": 0.2, "max_feature": "Feature_A", "max_psi": 0.51,
+        }, 1),
+        _ev(pid, "evaluator.drift_halt", "evaluator", {
+            "features": ["Feature_A"], "psi": {"Feature_A": 0.51},
+            "halt_threshold": 0.3, "max_feature": "Feature_A", "max_psi": 0.51,
+        }, 2),
+    ]
+
+
+class TestDriftDetected:
+    @pytest.fixture
+    def drift(self, tmp_path) -> ReplayResult:
+        return replay_pipeline(DRIFT_ID, _store(tmp_path, "drift.jsonl", _drift_events()))
+
+    def test_drift_not_a_technical_failure(self, drift):
+        assert drift.has_technical_failure is False
+        assert drift.failure is None
+
+    def test_drift_info_populated(self, drift):
+        assert isinstance(drift.drift, DriftInfo)
+        assert drift.drift.features == ["Feature_A"]
+        assert drift.drift.psi["Feature_A"] == pytest.approx(0.34)
+        assert drift.drift.threshold == 0.2
+
+    def test_text_flags_drift_with_feature_and_value(self, drift):
+        assert MARKER_DRIFT in drift.text
+        assert "Feature_A" in drift.text
+        assert "0.34" in drift.text
+        assert "0.2" in drift.text
+
+    def test_not_preventive_halt(self, drift):
+        assert drift.preventive_halt is False
+
+
+class TestDriftHalt:
+    @pytest.fixture
+    def halt(self, tmp_path) -> ReplayResult:
+        return replay_pipeline(HALT_ID, _store(tmp_path, "halt.jsonl", _halt_events()))
+
+    def test_preventive_halt_flagged(self, halt):
+        assert halt.preventive_halt is True
+        assert halt.halt_info is not None
+
+    def test_halt_is_not_a_technical_failure(self, halt):
+        # Arrêt préventif = succès du garde-fou, pas un point de défaillance.
+        assert halt.has_technical_failure is False
+        assert halt.failure is None
+
+    def test_text_presents_guard_not_failure(self, halt):
+        assert MARKER_PREVENTIVE_HALT in halt.text
+        assert MARKER_FAILURE_POINT not in halt.text
