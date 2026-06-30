@@ -1,173 +1,404 @@
+"""Replay en lecture seule de la trace d'un pipeline.
+
+``replay_pipeline(pipeline_id, source)`` reconstruit la séquence chronologique
+des décisions d'un pipeline et produit DEUX sorties :
+
+  - un objet structuré ``ReplayResult`` (retour de fonction, pour les tests) ;
+  - un affichage texte lisible (``ReplayResult.text``, pour un diagnostic humain).
+
+Le replay ne ré-exécute AUCUN pipeline et ne modifie aucun module cœur : il lit
+uniquement la trace déjà produite.
+
+Sémantique de la défaillance — on distingue nettement :
+
+  - **défaillance technique** = ``executor.job_failed`` (exception capturée) ou
+    ``evaluator.validation_failed`` : c'est LE « point de défaillance », affiché
+    en clair avec l'étape concernée et la cause ;
+  - **statut métier final** = ``status`` du dernier ``evaluator.eval_done``
+    (PASS / FAIL) : ce n'est PAS une défaillance technique. Un pipeline corrigé
+    (FAIL puis PASS, comme l'acte 2) n'a donc aucune défaillance technique.
+
+``source`` accepte indifféremment :
+  - un répertoire (str | Path) scanné récursivement pour ses ``events.jsonl`` ;
+  - un ``EventStore`` (objet exposant ``.replay(pipeline_id)``).
+"""
+
 from __future__ import annotations
 
-from bus.event_bus import Event
-from memory.event_store import EventStore
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
-_SEP = "═" * 66
-_THIN = "─" * 66
+_SEP = "═" * 70
+_THIN = "─" * 70
 
-# Event types that unconditionally indicate a failure.
-_FAIL_TYPES = frozenset({"evaluator.validation_failed", "executor.job_failed"})
+# Types d'événements qui constituent une défaillance TECHNIQUE.
+_TECH_FAIL_EXECUTION = "executor.job_failed"
+_TECH_FAIL_VALIDATION = "evaluator.validation_failed"
+_TECH_FAIL_TYPES = frozenset({_TECH_FAIL_EXECUTION, _TECH_FAIL_VALIDATION})
 
-# Markers embedded in the output string — used by tests to locate sections.
-MARKER_FAIL = "<< FAIL >>"
-MARKER_LAST_BEFORE_FAIL = "[*** LAST BEFORE FAIL ***]"
-MARKER_NO_FAIL = "no failures"
-MARKER_FAIL_DETECTED = "FAIL detected"
-MARKER_PROMPT_START = "--- PROMPT ---"
-MARKER_PROMPT_END = "--- END PROMPT ---"
-MARKER_RESPONSE_START = "--- RESPONSE ---"
-MARKER_RESPONSE_END = "--- END RESPONSE ---"
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _is_fail(event: Event) -> bool:
-    if event.type in _FAIL_TYPES:
-        return True
-    if event.type == "evaluator.eval_done":
-        return event.payload.get("status") == "FAIL"
-    return False
+# Marqueurs intégrés à la sortie texte — utilisés par les tests pour localiser
+# les sections.
+MARKER_FAILURE_POINT = "POINT DE DÉFAILLANCE"
+MARKER_NO_TECH_FAIL = "aucune défaillance technique"
+MARKER_PROMPT_START = "--- CONTEXTE LLM (prompt) ---"
+MARKER_PROMPT_END = "--- FIN PROMPT ---"
+MARKER_RESPONSE_START = "--- RÉPONSE LLM ---"
+MARKER_RESPONSE_END = "--- FIN RÉPONSE ---"
 
 
-def _payload_summary(event: Event) -> str:
-    """One-line human-readable summary of the most relevant payload fields."""
-    t = event.type
-    p = event.payload
+# ═══════════════════════════════════════════════════════════════════════════
+# Modèle structuré
+# ═══════════════════════════════════════════════════════════════════════════
 
-    if t == "planner.plan_created":
-        steps = p.get("steps", [])
-        c = p.get("constraints", {})
+
+@dataclass
+class ReplayEvent:
+    timestamp: str
+    source: str
+    type: str
+    summary: str
+    payload: dict[str, Any]
+
+
+@dataclass
+class FailurePoint:
+    """Le point de défaillance technique identifié dans la trace."""
+
+    kind: str                 # "execution" | "validation"
+    step: str | None          # id de l'étape fautive (ex. "clean")
+    action: str | None        # action de l'étape (ex. "impute_and_encode")
+    error_type: str | None    # ex. "SklearnAdapterError"
+    cause: str                # cause lisible, condensée
+    error: str                # message d'erreur brut complet
+    event_index: int          # position dans la séquence chronologique
+
+
+@dataclass
+class ReplayResult:
+    pipeline_id: str
+    events: list[ReplayEvent] = field(default_factory=list)
+
+    has_technical_failure: bool = False
+    failure: FailurePoint | None = None
+
+    final_business_status: str = "UNKNOWN"   # PASS | FAIL | UNKNOWN
+    final_auc: float | None = None
+    threshold: float | None = None
+    best_model: str | None = None
+
+    llm_calls: list[dict[str, Any]] = field(default_factory=list)
+
+    text: str = ""
+
+    def __str__(self) -> str:  # pragma: no cover - confort d'affichage
+        return self.text
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Chargement de la trace (dossier OU EventStore)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _coerce_timestamp(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _load_from_directory(root: Path, pipeline_id: str) -> list[dict[str, Any]]:
+    """Scanne récursivement ``root`` pour ses events.jsonl et filtre par id."""
+    events: list[dict[str, Any]] = []
+    if not root.exists() or not root.is_dir():
+        return events
+    for path in sorted(root.rglob("events.jsonl")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except (json.JSONDecodeError, ValueError):
+                continue
+            payload = obj.get("payload") if isinstance(obj, dict) else None
+            if isinstance(payload, dict) and payload.get("pipeline_id") == pipeline_id:
+                events.append(obj)
+    return events
+
+
+def _load_from_store(store: Any, pipeline_id: str) -> list[dict[str, Any]]:
+    """Normalise les Event d'un EventStore en dicts homogènes."""
+    out: list[dict[str, Any]] = []
+    for ev in store.replay(pipeline_id):
+        ts = getattr(ev, "timestamp", None)
+        out.append(
+            {
+                "type": getattr(ev, "type", None),
+                "source": getattr(ev, "source", None),
+                "payload": getattr(ev, "payload", {}) or {},
+                "timestamp": ts.isoformat() if isinstance(ts, datetime) else ts,
+            }
+        )
+    return out
+
+
+def _collect_events(source: Any, pipeline_id: str) -> list[dict[str, Any]]:
+    # Duck-typing : un EventStore expose .replay(); sinon on traite comme un dossier.
+    if hasattr(source, "replay") and callable(getattr(source, "replay")):
+        events = _load_from_store(source, pipeline_id)
+    else:
+        events = _load_from_directory(Path(source), pipeline_id)
+
+    events.sort(key=lambda e: e.get("timestamp") or "")
+    return events
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Résumés de payload
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _fmt(value: Any) -> str:
+    return f"{value:.4f}" if isinstance(value, (int, float)) else "—"
+
+
+def _payload_summary(etype: str, p: dict[str, Any]) -> str:
+    if etype == "planner.plan_created":
+        c = p.get("constraints", {}) or {}
         return (
-            f"template={p.get('template')}, steps={len(steps)}, "
+            f"template={p.get('template')}, steps={len(p.get('steps', []))}, "
             f"max_llm_calls={c.get('max_llm_calls')}, "
             f"min_auc={c.get('min_auc_threshold')}"
         )
-    if t == "evaluator.validation_passed":
+    if etype == "evaluator.validation_passed":
         return "passed=True"
-    if t == "evaluator.validation_failed":
+    if etype == "evaluator.validation_failed":
         errors = p.get("errors", [])
-        preview = errors[:2]
-        return f"passed=False, errors={len(errors)}: {preview}"
-    if t == "evaluator.eval_done":
+        return f"passed=False, errors={len(errors)}: {errors[:2]}"
+    if etype == "evaluator.eval_done":
         return (
-            f"status={p.get('status')}, "
-            f"auc={float(p.get('auc', 0)):.4f}, "
-            f"f1={float(p.get('f1', 0)):.4f}, "
-            f"threshold={float(p.get('threshold', 0)):.4f}"
+            f"status={p.get('status')}, auc={_fmt(p.get('auc'))}, "
+            f"f1={_fmt(p.get('f1'))}, threshold={_fmt(p.get('threshold'))}"
         )
-    if t == "executor.job_started":
+    if etype == "executor.job_started":
         return "pipeline starting…"
-    if t == "executor.job_completed":
+    if etype == "executor.job_completed":
         models = list((p.get("models") or {}).keys())
         return f"best_model={p.get('best_model')}, models={models}"
-    if t == "executor.job_failed":
-        err = (p.get("error") or "")[:120]
-        return f"error={err}"
-    if t == "llm.call_logged":
-        cost = float(p.get("estimated_cost_usd", 0))
+    if etype == "executor.job_failed":
+        step = p.get("step")
+        return f"step={step}, error={(p.get('error') or '')[:120]}"
+    if etype == "llm.call_logged":
         return (
-            f"provider={p.get('provider')}, "
-            f"in={p.get('input_tokens')} tok, "
+            f"provider={p.get('provider')}, in={p.get('input_tokens')} tok, "
             f"out={p.get('output_tokens')} tok, "
-            f"cost=${cost:.6f}"
+            f"cost=${float(p.get('estimated_cost_usd', 0)):.6f}"
         )
-    if t == "llm.suggestions_rejected":
-        return f"rejected={p.get('rejected')}"
-    if t == "planner.llm_call_requested":
+    if etype == "llm.suggestions_rejected":
+        return f"rejected={p.get('rejected')}, reason={p.get('reason')}"
+    if etype == "planner.llm_call_requested":
         return (
-            f"auc={float(p.get('auc', 0)):.4f}, "
-            f"threshold={float(p.get('threshold', 0)):.4f}, "
+            f"auc={_fmt(p.get('auc'))}, threshold={_fmt(p.get('threshold'))}, "
             f"remaining_calls={p.get('remaining_calls')}"
         )
-    if t == "planner.llm_suggestions_validated":
+    if etype == "planner.llm_suggestions_validated":
         return f"suggestions={p.get('suggestions')}"
-    # Generic fallback: first 4 non-pipeline_id fields
+    if etype == "planner.suggestion_applied":
+        return (
+            f"applied={p.get('applied_now')}, "
+            f"{p.get('auc_before')}→{p.get('auc_after')} "
+            f"(Δ{p.get('delta_auc')}), passed={p.get('passed')}"
+        )
     items = [(k, v) for k, v in p.items() if k != "pipeline_id"][:4]
     return ", ".join(f"{k}={v}" for k, v in items)
 
 
-def _llm_block(label: str, text: str, start_marker: str, end_marker: str) -> list[str]:
-    bar = _THIN
-    lines = [f"  {start_marker}", f"  {bar}"]
-    for line in text.splitlines():
-        lines.append(f"  | {line}")
-    lines.append(f"  {bar}")
-    lines.append(f"  {end_marker}")
-    return lines
+_TARGET_RE = re.compile(r"Target column '([^']+)' not found")
 
 
-# ── Public API ────────────────────────────────────────────────────────────────
+def _condense_cause(error: str) -> str:
+    """Cause lisible et condensée à partir du message d'erreur brut."""
+    if not error:
+        return "cause inconnue"
+    # Retire un éventuel préfixe "TypeErreur: ".
+    msg = error.split(": ", 1)[1] if ": " in error else error
+    m = _TARGET_RE.search(error)
+    if m:
+        return f"colonne cible « {m.group(1)} » absente du dataset"
+    return msg.strip()
 
-def replay_pipeline(pipeline_id: str, store: EventStore) -> str:
-    """
-    Reconstruct and format all events for *pipeline_id* in chronological order.
 
-    Returns a multi-line string containing:
-    - Header with pipeline ID, event count, and FAIL/pass status.
-    - One block per event: ISO timestamp, source, event type, payload summary.
-    - For 'llm.call_logged': the full prompt and response verbatim.
-    - The event immediately before the first FAIL is annotated with
-      MARKER_LAST_BEFORE_FAIL; the FAIL event itself with MARKER_FAIL.
-    """
-    events = sorted(store.replay(pipeline_id), key=lambda e: e.timestamp)
+def _split_error_type(error: str) -> str | None:
+    if ": " in error:
+        candidate = error.split(": ", 1)[0]
+        # Heuristique : un nom d'exception est un identifiant simple.
+        if candidate and " " not in candidate:
+            return candidate
+    return None
 
-    if not events:
-        return f"No events found for pipeline '{pipeline_id}'.\n"
 
-    # Locate first FAIL event.
-    fail_idx: int | None = None
+# ═══════════════════════════════════════════════════════════════════════════
+# Construction du ReplayResult
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _detect_failure(events: list[dict[str, Any]]) -> FailurePoint | None:
+    """Premier événement de défaillance technique, le cas échéant."""
     for i, ev in enumerate(events):
-        if _is_fail(ev):
-            fail_idx = i
-            break
+        etype = ev.get("type")
+        if etype not in _TECH_FAIL_TYPES:
+            continue
+        p = ev.get("payload", {}) or {}
+        if etype == _TECH_FAIL_EXECUTION:
+            error = p.get("error") or ""
+            return FailurePoint(
+                kind="execution",
+                step=p.get("step"),
+                action=p.get("action"),
+                error_type=_split_error_type(error),
+                cause=_condense_cause(error),
+                error=error,
+                event_index=i,
+            )
+        # validation_failed
+        errors = p.get("errors", [])
+        cause = "; ".join(str(e) for e in errors) if errors else "plan invalide"
+        return FailurePoint(
+            kind="validation",
+            step=None,
+            action=None,
+            error_type="ValidationError",
+            cause=cause,
+            error=str(errors),
+            event_index=i,
+        )
+    return None
 
-    pre_fail_idx: int | None = (
-        fail_idx - 1 if fail_idx is not None and fail_idx > 0 else None
-    )
 
+def _render_text(result: ReplayResult) -> str:
     out: list[str] = []
-
-    # ── Header ────────────────────────────────────────────────────────────────
-    status_label = (
-        MARKER_FAIL_DETECTED if fail_idx is not None else MARKER_NO_FAIL
-    )
     out.append(_SEP)
-    out.append(f"  Pipeline Replay — {pipeline_id}")
-    out.append(f"  {len(events)} event(s)  |  {status_label}")
+    out.append(f"  Replay pipeline — {result.pipeline_id}")
+    out.append(f"  {len(result.events)} événement(s)")
     out.append(_SEP)
     out.append("")
 
-    # ── Event blocks ──────────────────────────────────────────────────────────
-    for i, event in enumerate(events):
-        is_fail_ev = _is_fail(event)
-        is_pre_fail = (i == pre_fail_idx)
+    # ── Verdict en tête ──────────────────────────────────────────────────────
+    if result.has_technical_failure and result.failure is not None:
+        f = result.failure
+        out.append(f"  ⛔ {MARKER_FAILURE_POINT}")
+        if f.kind == "execution":
+            etape = f.step or "(étape inconnue)"
+            action = f" (action: {f.action})" if f.action else ""
+            out.append(f"     Étape : {etape}{action}")
+            out.append(f"     Type  : {f.error_type or 'Exception'}")
+            out.append(f"     Cause : {f.cause}")
+            out.append(f"     ÉCHEC à l'étape « {etape} » : {f.cause}")
+        else:
+            out.append("     Validation du plan refusée par l'Evaluator.")
+            out.append(f"     Cause : {f.cause}")
+    else:
+        out.append(
+            f"  ✅ {MARKER_NO_TECH_FAIL} ; "
+            f"statut métier final : {result.final_business_status}"
+        )
+        if result.final_auc is not None:
+            out.append(
+                f"     AUC finale = {_fmt(result.final_auc)} "
+                f"(seuil {_fmt(result.threshold)}), best_model = {result.best_model}"
+            )
+    out.append("")
+    out.append(_THIN)
+    out.append("  Séquence chronologique")
+    out.append(_THIN)
 
-        ts = event.timestamp.isoformat()
-        tags: list[str] = []
-        if is_pre_fail:
-            tags.append(MARKER_LAST_BEFORE_FAIL)
-        if is_fail_ev:
-            tags.append(MARKER_FAIL)
-        tag_str = "  " + "  ".join(tags) if tags else ""
-
-        out.append(f"[{ts}]  {event.source}  |  {event.type}{tag_str}")
-        out.append(f"  {_payload_summary(event)}")
-
-        # For LLM calls: show the full prompt and response verbatim.
-        if event.type == "llm.call_logged":
-            prompt = event.payload.get("prompt", "")
-            response = event.payload.get("response", "")
-            out.extend(_llm_block(
-                "prompt", prompt,
-                MARKER_PROMPT_START, MARKER_PROMPT_END,
-            ))
-            out.extend(_llm_block(
-                "response", response,
-                MARKER_RESPONSE_START, MARKER_RESPONSE_END,
-            ))
-
+    # ── Séquence ─────────────────────────────────────────────────────────────
+    fail_idx = result.failure.event_index if result.failure else None
+    for i, ev in enumerate(result.events):
+        tag = "   <<< POINT DE DÉFAILLANCE" if i == fail_idx else ""
+        out.append(f"[{ev.timestamp}]  {ev.source}  |  {ev.type}{tag}")
+        out.append(f"    {ev.summary}")
+        # Contexte envoyé au LLM lors d'un appel.
+        if ev.type == "llm.call_logged":
+            out.append(f"    {MARKER_PROMPT_START}")
+            for line in str(ev.payload.get("prompt", "")).splitlines():
+                out.append(f"    | {line}")
+            out.append(f"    {MARKER_PROMPT_END}")
+            out.append(f"    {MARKER_RESPONSE_START}")
+            for line in str(ev.payload.get("response", "")).splitlines():
+                out.append(f"    | {line}")
+            out.append(f"    {MARKER_RESPONSE_END}")
         out.append("")
 
     out.append(_SEP)
     return "\n".join(out)
+
+
+def replay_pipeline(pipeline_id: str, source: Any) -> ReplayResult:
+    """Reconstruit la trace de *pipeline_id* depuis *source*.
+
+    *source* : un répertoire (str | Path) scanné récursivement, ou un EventStore.
+    Renvoie un ``ReplayResult`` (objet structuré) dont l'attribut ``.text``
+    contient l'affichage humain lisible.
+    """
+    raw = _collect_events(source, pipeline_id)
+
+    result = ReplayResult(pipeline_id=pipeline_id)
+
+    if not raw:
+        result.text = (
+            f"{_SEP}\n  Replay pipeline — {pipeline_id}\n"
+            f"  Aucun événement trouvé pour ce pipeline.\n{_SEP}\n"
+        )
+        return result
+
+    # Événements normalisés.
+    result.events = [
+        ReplayEvent(
+            timestamp=str(ev.get("timestamp")),
+            source=str(ev.get("source")),
+            type=str(ev.get("type")),
+            summary=_payload_summary(ev.get("type"), ev.get("payload", {}) or {}),
+            payload=ev.get("payload", {}) or {},
+        )
+        for ev in raw
+    ]
+
+    # Défaillance technique.
+    result.failure = _detect_failure(raw)
+    result.has_technical_failure = result.failure is not None
+
+    # Statut métier (dernier eval_done) + best_model + appels LLM.
+    last_eval = None
+    last_job = None
+    for ev in raw:
+        etype = ev.get("type")
+        p = ev.get("payload", {}) or {}
+        if etype == "evaluator.eval_done":
+            last_eval = p
+        elif etype == "executor.job_completed":
+            last_job = p
+        elif etype == "llm.call_logged":
+            result.llm_calls.append(p)
+
+    if last_eval is not None:
+        result.final_business_status = last_eval.get("status", "UNKNOWN")
+        result.final_auc = last_eval.get("auc")
+        result.threshold = last_eval.get("threshold")
+    if last_job is not None:
+        result.best_model = last_job.get("best_model")
+
+    result.text = _render_text(result)
+    return result

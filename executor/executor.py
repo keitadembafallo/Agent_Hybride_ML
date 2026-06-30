@@ -65,11 +65,16 @@ class Executor:
         except Exception as exc:
             error_msg = f"{type(exc).__name__}: {exc}"
             result = Result(pipeline_id=plan.pipeline_id, success=False, error=error_msg)
+            # step/action are annotated by the adapter on the exception when a
+            # concrete step fails; they stay None for failures raised before the
+            # step loop (e.g. unsupported tool in _dispatch).
             self._bus.publish(Event(
                 type=_EVENT_JOB_FAILED,
                 source="executor",
                 payload={
                     "pipeline_id": plan.pipeline_id,
+                    "step": getattr(exc, "step_id", None),
+                    "action": getattr(exc, "step_action", None),
                     "error": error_msg,
                 },
             ))

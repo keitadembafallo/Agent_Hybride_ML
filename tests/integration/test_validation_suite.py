@@ -346,7 +346,9 @@ def test_m5_replay_diagnostic_time(tmp_path):
         threshold="< 500 ms",
     )
     assert elapsed_ms < 500.0, f"replay_pipeline took {elapsed_ms:.1f} ms"
-    assert "FAIL" in output  # incident was captured
+    # ReplayResult: statut métier final FAIL, sans défaillance technique (pas de job_failed).
+    assert output.final_business_status == "FAIL"
+    assert "FAIL" in output.text  # incident métier capturé
 
 
 # ═════════════════════════════════════════════════════════════════════════════

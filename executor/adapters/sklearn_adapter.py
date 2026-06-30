@@ -169,15 +169,23 @@ class SklearnAdapter:
 
         for step in steps:
             action = step.action
-            method_name = _ACTION_REGISTRY.get(action)
-            if method_name is None:
-                raise SklearnAdapterError(
-                    f"Unknown action '{action}' for step '{step.id}'. "
-                    f"Supported: {list(_ACTION_REGISTRY)}"
-                )
-            method = getattr(self, method_name)
-            # Pass extra step config (e.g. models list, metric name)
-            method(step.extra)
+            # Annotate any exception raised while running this step with the
+            # failing step id/action, so the Executor can publish them in the
+            # executor.job_failed payload and the replay can pinpoint the step.
+            try:
+                method_name = _ACTION_REGISTRY.get(action)
+                if method_name is None:
+                    raise SklearnAdapterError(
+                        f"Unknown action '{action}' for step '{step.id}'. "
+                        f"Supported: {list(_ACTION_REGISTRY)}"
+                    )
+                method = getattr(self, method_name)
+                # Pass extra step config (e.g. models list, metric name)
+                method(step.extra)
+            except Exception as exc:
+                setattr(exc, "step_id", getattr(step, "id", None))
+                setattr(exc, "step_action", action)
+                raise
 
         return self._build_result()
 

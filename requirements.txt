@@ -3,3 +3,4 @@ pandas
 optuna
 pytest
 python-dotenv
+streamlit
