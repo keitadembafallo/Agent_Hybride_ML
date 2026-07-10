@@ -21,6 +21,8 @@ import sklearn
 from sklearn.datasets import make_classification
 
 from executor.adapters.sklearn_adapter import (
+    _LIGHTGBM_MODEL,
+    _XGBOOST_MODEL,
     SklearnAdapter,
     supported_suggestions,
 )
@@ -103,19 +105,21 @@ class TestLogTransformNegatives:
 # ── Model suggestion ──────────────────────────────────────────────────────────
 
 class TestModelSuggestion:
-    def test_hgb_added_for_xgboost_suggestion(self, negative_csv):
+    def test_booster_added_for_xgboost_suggestion(self, negative_csv):
+        # Trains the REAL XGBoost when installed, HistGradientBoosting fallback
+        # otherwise — either way the mapped model must join the trained set.
         adapter = _adapter()
         result = adapter.run_pipeline(
             _steps(), negative_csv, enrichments=["xgboost_model"],
         )
-        assert "HistGradientBoosting" in result["models"]
+        assert _XGBOOST_MODEL in result["models"]
 
-    def test_hgb_added_for_lightgbm_suggestion(self, negative_csv):
+    def test_booster_added_for_lightgbm_suggestion(self, negative_csv):
         adapter = _adapter()
         result = adapter.run_pipeline(
             _steps(), negative_csv, enrichments=["lightgbm_model"],
         )
-        assert "HistGradientBoosting" in result["models"]
+        assert _LIGHTGBM_MODEL in result["models"]
 
     def test_baseline_models_kept(self, negative_csv):
         adapter = _adapter()

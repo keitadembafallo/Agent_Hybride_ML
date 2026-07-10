@@ -61,9 +61,25 @@ hors périmètre est **rejeté proprement** (`PlannerException`, aucune exécuti
 n'est pas une faiblesse mais la posture de sécurité voulue (cf. tests adversariaux).
 Étendre le périmètre = ajouter des templates, sans toucher au moteur.
 
-## 6. Modèles « boostés » mappés sur HistGradientBoosting
+## 6. Modèles « boostés » : vrais boosters, repli HistGradientBoosting
 
-Pour éviter une dépendance externe (`xgboost`/`lightgbm`), les suggestions
-`xgboost_model` / `lightgbm_model` du catalogue sont réalisées via
-`HistGradientBoostingClassifier`. `lightgbm_model` peut apparaître comme « non
-applicable sur ce stack » selon l'environnement — c'est attendu, pas une panne.
+**Résolu (recommandation n°1 du rapport comparatif).** Les suggestions
+`xgboost_model` / `lightgbm_model` du catalogue entraînent désormais les **vrais
+boosters** (`xgboost.XGBClassifier` / `lightgbm.LGBMClassifier`) **quand ils sont
+installés**. L'adaptateur applique le même garde de disponibilité que pour
+`TargetEncoder` : si `xgboost`/`lightgbm` sont absents, la suggestion retombe
+**gracieusement** sur `HistGradientBoostingClassifier` (la suggestion reste
+supportée, aucun crash, les tests passent sur un stack sans boosters).
+
+Les boosters sont configurés **mono-thread et déterministes** (`n_jobs=1`,
+`random_state=42`, `deterministic=True`/`force_row_wise=True` côté LightGBM,
+`tree_method="hist"` côté XGBoost) — cohérent avec la thèse de reproductibilité
+d'IGNIS : on échange la vitesse parallèle contre un résultat stable au rejeu.
+
+**Chiffre public associé.** `scripts/run_openml_benchmark.py` mesure l'AUC
+(5-fold CV, seeds figés) sur un sous-ensemble binaire de l'AutoML Benchmark
+d'OpenML / OpenML-CC18. Dernière mesure (mode `boosted`, 10 datasets) :
+**AUC moyenne ≈ 0,894, médiane ≈ 0,934, 10/10 PASS au seuil 0,75** ; les vrais
+boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
+`runs/benchmark/openml_results_boosted.json`. Cela répond à la faiblesse
+« aucune validation publique » du rapport comparatif.

@@ -4,3 +4,16 @@ optuna
 pytest
 python-dotenv
 streamlit
+
+# Vrais boosters (recommandation n°1 : chiffre public). Facultatifs à
+# l'exécution : l'adaptateur retombe sur HistGradientBoosting s'ils manquent.
+xgboost
+lightgbm
+
+# Benchmark public uniquement (scripts/run_openml_benchmark.py) — accès réseau OpenML.
+openml
+
+# Reco n°2 « absorber » : FLAML comme moteur d'entraînement sous gouvernance PEEM
+# (executor/adapters/flaml_adapter.py). Facultatif : l'adaptateur lève une erreur
+# claire s'il manque, l'exécuteur sklearn par défaut n'en dépend pas.
+flaml

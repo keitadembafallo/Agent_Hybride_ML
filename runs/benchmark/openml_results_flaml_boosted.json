@@ -1,0 +1,246 @@
+{
+  "generated_at": "2026-07-10T19:24:30.053783+00:00",
+  "benchmark": "OpenML AutoML Benchmark / OpenML-CC18 (sous-ensemble binaire)",
+  "scope": "classification tabulaire binaire — périmètre assumé d'IGNIS",
+  "reproducibility": "datasets figés (IDs OpenML), seeds figés (random_state=42, cv shuffle=42), boosters mono-thread déterministes",
+  "summary": {
+    "mode": "boosted",
+    "executor_engine": "flaml",
+    "booster_backend": "FLAML (recherche bornée par itérations, seed 42)",
+    "n_datasets_total": 10,
+    "n_datasets_scored": 10,
+    "n_datasets_skipped": 0,
+    "mean_auc": 0.887731,
+    "median_auc": 0.928255,
+    "min_auc": 0.749885,
+    "max_auc": 0.999686,
+    "pass_at_threshold": {
+      "threshold": 0.75,
+      "n_pass": 9,
+      "rate": 0.9
+    },
+    "metric": "roc_auc, 5-fold CV out-of-fold, best-model-by-AUC"
+  },
+  "datasets": [
+    {
+      "dataset_id": 31,
+      "name": "credit-g",
+      "mode": "boosted",
+      "n_rows": 1000,
+      "n_features": 20,
+      "auc": 0.764143,
+      "f1": 0.82257,
+      "log_loss": 0.557929,
+      "best_model": "FLAML[lgbm]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 5.162,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "good": 700,
+        "bad": 300
+      }
+    },
+    {
+      "dataset_id": 37,
+      "name": "diabetes",
+      "mode": "boosted",
+      "n_rows": 768,
+      "n_features": 8,
+      "auc": 0.829989,
+      "f1": 0.641975,
+      "log_loss": 0.481643,
+      "best_model": "FLAML[lgbm]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 3.698,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "tested_negative": 500,
+        "tested_positive": 268
+      }
+    },
+    {
+      "dataset_id": 29,
+      "name": "credit-approval",
+      "mode": "boosted",
+      "n_rows": 690,
+      "n_features": 15,
+      "auc": 0.935427,
+      "f1": 0.88366,
+      "log_loss": 0.317367,
+      "best_model": "FLAML[lgbm]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 5.848,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "-": 383,
+        "+": 307
+      }
+    },
+    {
+      "dataset_id": 15,
+      "name": "breast-w",
+      "mode": "boosted",
+      "n_rows": 699,
+      "n_features": 9,
+      "auc": 0.993183,
+      "f1": 0.933054,
+      "log_loss": 0.168695,
+      "best_model": "FLAML[extra_tree]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 5.554,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "benign": 458,
+        "malignant": 241
+      }
+    },
+    {
+      "dataset_id": 50,
+      "name": "tic-tac-toe",
+      "mode": "boosted",
+      "n_rows": 958,
+      "n_features": 9,
+      "auc": 0.996887,
+      "f1": 0.987382,
+      "log_loss": 0.065625,
+      "best_model": "FLAML[lrl1]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 6.003,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "positive": 626,
+        "negative": 332
+      }
+    },
+    {
+      "dataset_id": 1462,
+      "name": "banknote-authentication",
+      "mode": "boosted",
+      "n_rows": 1372,
+      "n_features": 4,
+      "auc": 0.999686,
+      "f1": 0.982996,
+      "log_loss": 0.036137,
+      "best_model": "FLAML[lrl1]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 4.984,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 762,
+        "2": 610
+      }
+    },
+    {
+      "dataset_id": 1464,
+      "name": "blood-transfusion-service-center",
+      "mode": "boosted",
+      "n_rows": 748,
+      "n_features": 4,
+      "auc": 0.751597,
+      "f1": 0.207547,
+      "log_loss": 0.476881,
+      "best_model": "FLAML[lrl1]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 5.436,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 570,
+        "2": 178
+      }
+    },
+    {
+      "dataset_id": 1480,
+      "name": "ilpd",
+      "mode": "boosted",
+      "n_rows": 583,
+      "n_features": 10,
+      "auc": 0.749885,
+      "f1": 0.282051,
+      "log_loss": 0.510328,
+      "best_model": "FLAML[lrl1]",
+      "threshold": 0.75,
+      "business_status": "FAIL",
+      "e2e_latency_s": 5.489,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 416,
+        "2": 167
+      }
+    },
+    {
+      "dataset_id": 1494,
+      "name": "qsar-biodeg",
+      "mode": "boosted",
+      "n_rows": 1055,
+      "n_features": 41,
+      "auc": 0.926149,
+      "f1": 0.799419,
+      "log_loss": 0.318937,
+      "best_model": "FLAML[lgbm]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 7.341,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 699,
+        "2": 356
+      }
+    },
+    {
+      "dataset_id": 1489,
+      "name": "phoneme",
+      "mode": "boosted",
+      "n_rows": 5404,
+      "n_features": 5,
+      "auc": 0.930361,
+      "f1": 0.766571,
+      "log_loss": 0.304939,
+      "best_model": "FLAML[lgbm]",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 6.075,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 3818,
+        "2": 1586
+      }
+    }
+  ]
+}

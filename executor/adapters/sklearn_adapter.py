@@ -35,14 +35,39 @@ _ACTION_REGISTRY: dict[str, str] = {
     "write_report": "_write_report",
 }
 
-# Map template/suggestion model names to sklearn classes.
-# HistGradientBoosting is the in-stack stand-in for xgboost_model / lightgbm_model
-# (we never add a real xgboost/lightgbm dependency).
+# Optional REAL gradient boosters. Mirror the TargetEncoder guard below: when the
+# library is installed we use the real booster; otherwise we fall back to the
+# in-stack HistGradientBoosting so the deterministic path never breaks and the
+# tests keep passing on a stack without xgboost/lightgbm.
+try:
+    from xgboost import XGBClassifier
+    _XGBOOST_AVAILABLE = True
+except ImportError:  # pragma: no cover - depends on the install
+    _XGBOOST_AVAILABLE = False
+
+try:
+    from lightgbm import LGBMClassifier
+    _LIGHTGBM_AVAILABLE = True
+except ImportError:  # pragma: no cover - depends on the install
+    _LIGHTGBM_AVAILABLE = False
+
+# Map template/suggestion model names to sklearn (or booster) classes.
+# xgboost_model / lightgbm_model resolve to the REAL booster when installed, and
+# fall back to HistGradientBoosting otherwise (see _XGBOOST_MODEL below).
 _MODEL_REGISTRY: dict[str, Any] = {
     "LogisticRegression": LogisticRegression,
     "RandomForest": RandomForestClassifier,
     "HistGradientBoosting": HistGradientBoostingClassifier,
 }
+if _XGBOOST_AVAILABLE:
+    _MODEL_REGISTRY["XGBoost"] = XGBClassifier
+if _LIGHTGBM_AVAILABLE:
+    _MODEL_REGISTRY["LightGBM"] = LGBMClassifier
+
+# Concrete model key each booster suggestion trains. Real booster when present,
+# HistGradientBoosting fallback otherwise — the suggestion always stays supported.
+_XGBOOST_MODEL = "XGBoost" if _XGBOOST_AVAILABLE else "HistGradientBoosting"
+_LIGHTGBM_MODEL = "LightGBM" if _LIGHTGBM_AVAILABLE else "HistGradientBoosting"
 
 _DEFAULT_TARGET = "target"
 _CV_FOLDS = 5
@@ -96,8 +121,8 @@ _SUGGESTION_REGISTRY: dict[str, tuple[str, Any]] = {
             quantile_method="averaged_inverted_cdf",
         ),
     ),
-    "xgboost_model": (_KIND_MODEL, "HistGradientBoosting"),
-    "lightgbm_model": (_KIND_MODEL, "HistGradientBoosting"),
+    "xgboost_model": (_KIND_MODEL, _XGBOOST_MODEL),
+    "lightgbm_model": (_KIND_MODEL, _LIGHTGBM_MODEL),
 }
 
 if _TARGET_ENCODER_AVAILABLE:
@@ -301,15 +326,15 @@ class SklearnAdapter:
             extra.get("models", list(_MODEL_REGISTRY.keys()))
         )
 
-        # A model suggestion (xgboost_model / lightgbm_model) adds the in-stack
-        # HistGradientBoosting classifier to the trained set; best-by-AUC picks it
-        # if it wins. Baseline models are kept so we never regress.
+        # A model suggestion (xgboost_model / lightgbm_model) adds its mapped
+        # estimator — the REAL booster when installed, HistGradientBoosting
+        # otherwise — to the trained set; best-by-AUC picks it if it wins.
+        # Baseline models are kept so we never regress.
         enrichments = set(self._ctx.get("_enrichments", []))
-        if any(
-            _SUGGESTION_REGISTRY.get(s, (None,))[0] == _KIND_MODEL
-            for s in enrichments
-        ) and "HistGradientBoosting" not in model_names:
-            model_names.append("HistGradientBoosting")
+        for s in enrichments:
+            kind, target = _SUGGESTION_REGISTRY.get(s, (None, None))
+            if kind == _KIND_MODEL and target not in model_names:
+                model_names.append(target)
 
         models: dict[str, Any] = {}
         for name in model_names:
@@ -330,6 +355,20 @@ class SklearnAdapter:
             return cls(random_state=42, max_iter=1000)
         if name == "RandomForest":
             return cls(random_state=42, n_estimators=100)
+        # Real boosters: force SINGLE-THREADED, deterministic settings. IGNIS's
+        # whole thesis is reproducibility, so we trade parallel speed for a
+        # bit-for-bit stable result (histogram summation order is stable at
+        # n_jobs=1; lightgbm needs deterministic + a forced tree layout).
+        if name == "XGBoost":
+            return cls(
+                random_state=42, n_jobs=1, tree_method="hist",
+                eval_metric="logloss",
+            )
+        if name == "LightGBM":
+            return cls(
+                random_state=42, n_jobs=1, deterministic=True,
+                force_row_wise=True, verbose=-1,
+            )
         # HistGradientBoosting and any future model: sensible defaults.
         return cls(random_state=42)
 

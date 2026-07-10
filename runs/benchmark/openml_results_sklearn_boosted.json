@@ -1,0 +1,246 @@
+{
+  "generated_at": "2026-07-10T19:26:46.649677+00:00",
+  "benchmark": "OpenML AutoML Benchmark / OpenML-CC18 (sous-ensemble binaire)",
+  "scope": "classification tabulaire binaire — périmètre assumé d'IGNIS",
+  "reproducibility": "datasets figés (IDs OpenML), seeds figés (random_state=42, cv shuffle=42), boosters mono-thread déterministes",
+  "summary": {
+    "mode": "boosted",
+    "executor_engine": "sklearn",
+    "booster_backend": "xgboost+lightgbm (réels)",
+    "n_datasets_total": 10,
+    "n_datasets_scored": 10,
+    "n_datasets_skipped": 0,
+    "mean_auc": 0.894372,
+    "median_auc": 0.934389,
+    "min_auc": 0.75138,
+    "max_auc": 0.999884,
+    "pass_at_threshold": {
+      "threshold": 0.75,
+      "n_pass": 10,
+      "rate": 1.0
+    },
+    "metric": "roc_auc, 5-fold CV out-of-fold, best-model-by-AUC"
+  },
+  "datasets": [
+    {
+      "dataset_id": 31,
+      "name": "credit-g",
+      "mode": "boosted",
+      "n_rows": 1000,
+      "n_features": 20,
+      "auc": 0.785019,
+      "f1": 0.827446,
+      "log_loss": 0.502669,
+      "best_model": "LogisticRegression",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 7.585,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "good": 700,
+        "bad": 300
+      }
+    },
+    {
+      "dataset_id": 37,
+      "name": "diabetes",
+      "mode": "boosted",
+      "n_rows": 768,
+      "n_features": 8,
+      "auc": 0.828045,
+      "f1": 0.638831,
+      "log_loss": 0.485492,
+      "best_model": "LogisticRegression",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 6.165,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "tested_negative": 500,
+        "tested_positive": 268
+      }
+    },
+    {
+      "dataset_id": 29,
+      "name": "credit-approval",
+      "mode": "boosted",
+      "n_rows": 690,
+      "n_features": 15,
+      "auc": 0.933157,
+      "f1": 0.888021,
+      "log_loss": 0.374648,
+      "best_model": "RandomForest",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 6.023,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "-": 383,
+        "+": 307
+      }
+    },
+    {
+      "dataset_id": 15,
+      "name": "breast-w",
+      "mode": "boosted",
+      "n_rows": 699,
+      "n_features": 9,
+      "auc": 0.994211,
+      "f1": 0.95,
+      "log_loss": 0.096193,
+      "best_model": "LogisticRegression",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 4.738,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "benign": 458,
+        "malignant": 241
+      }
+    },
+    {
+      "dataset_id": 50,
+      "name": "tic-tac-toe",
+      "mode": "boosted",
+      "n_rows": 958,
+      "n_features": 9,
+      "auc": 0.998725,
+      "f1": 0.991249,
+      "log_loss": 0.043833,
+      "best_model": "LightGBM",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 5.474,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "positive": 626,
+        "negative": 332
+      }
+    },
+    {
+      "dataset_id": 1462,
+      "name": "banknote-authentication",
+      "mode": "boosted",
+      "n_rows": 1372,
+      "n_features": 4,
+      "auc": 0.999884,
+      "f1": 0.995082,
+      "log_loss": 0.016102,
+      "best_model": "XGBoost",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 6.192,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 762,
+        "2": 610
+      }
+    },
+    {
+      "dataset_id": 1464,
+      "name": "blood-transfusion-service-center",
+      "mode": "boosted",
+      "n_rows": 748,
+      "n_features": 4,
+      "auc": 0.75138,
+      "f1": 0.205607,
+      "log_loss": 0.476793,
+      "best_model": "LogisticRegression",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 5.127,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 570,
+        "2": 178
+      }
+    },
+    {
+      "dataset_id": 1480,
+      "name": "ilpd",
+      "mode": "boosted",
+      "n_rows": 583,
+      "n_features": 10,
+      "auc": 0.756737,
+      "f1": 0.371429,
+      "log_loss": 0.501866,
+      "best_model": "RandomForest",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 5.774,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 416,
+        "2": 167
+      }
+    },
+    {
+      "dataset_id": 1494,
+      "name": "qsar-biodeg",
+      "mode": "boosted",
+      "n_rows": 1055,
+      "n_features": 41,
+      "auc": 0.93562,
+      "f1": 0.803519,
+      "log_loss": 0.378128,
+      "best_model": "LightGBM",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 10.505,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 699,
+        "2": 356
+      }
+    },
+    {
+      "dataset_id": 1489,
+      "name": "phoneme",
+      "mode": "boosted",
+      "n_rows": 5404,
+      "n_features": 5,
+      "auc": 0.960941,
+      "f1": 0.844558,
+      "log_loss": 0.268648,
+      "best_model": "RandomForest",
+      "threshold": 0.75,
+      "business_status": "PASS",
+      "e2e_latency_s": 16.669,
+      "completed": true,
+      "technical_failure": false,
+      "skipped": false,
+      "note": "",
+      "class_balance": {
+        "1": 3818,
+        "2": 1586
+      }
+    }
+  ]
+}
