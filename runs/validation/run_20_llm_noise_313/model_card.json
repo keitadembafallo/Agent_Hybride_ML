@@ -1,0 +1,19 @@
+{
+  "pipeline_id": "2807445a-291f-4f9b-9a00-486e340479cc",
+  "verdict": "FAIL",
+  "reason": "correction_loop_exhausted",
+  "recommendation": "non_exploitable",
+  "auc_cv": 0.4957548008534851,
+  "auc_test": 0.48149259703881553,
+  "f1_test": 0.44324324324324327,
+  "logloss_test": 0.7007962874394249,
+  "train_size": 600,
+  "test_size": 200,
+  "holdout_skipped": false,
+  "best_model": "LogisticRegression",
+  "llm_calls": 1,
+  "suggestions_appliquees": [],
+  "drift_detected": null,
+  "seuil": 0.75,
+  "random_state": 42
+}

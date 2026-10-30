@@ -18,5 +18,25 @@
     "f1": 0.927860696517413,
     "log_loss": 0.23745495131434624,
     "threshold": 0.75
+  },
+  "eafb1343-3f11-42b1-9c2e-59952bdf02b6": {
+    "llm_calls_made": 1,
+    "status": "completed",
+    "best_model": "HistGradientBoosting",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.46648125,
+        "log_loss": 0.6940495255422638
+      },
+      "HistGradientBoosting": {
+        "auc": 0.9806281249999999,
+        "log_loss": 0.23745495131434624
+      }
+    },
+    "eval_status": "PASS",
+    "auc": 0.9806281249999999,
+    "f1": 0.927860696517413,
+    "log_loss": 0.23745495131434624,
+    "threshold": 0.75
   }
 }

@@ -90,6 +90,7 @@ PERSISTED_EVENTS = (
     "executor.job_completed",
     "executor.job_failed",
     "evaluator.eval_done",
+    "evaluator.test_eval_done",
     "evaluator.drift_detected",
     "evaluator.drift_halt",
     "planner.llm_call_requested",
@@ -329,7 +330,8 @@ def run_llm(category: str, seed: int, data_path: Path, store_dir: Path, *,
                     bus=bus, planner=planner, evaluator=evaluator, executor=executor,
                     llm_client=llm_client, validator=validator, plan=plan,
                     report=report, result_data=result.data, catalog=CATALOG,
-                    profile=result.data.get("profile"), state=state)
+                    profile=result.data.get("profile"), state=state,
+                    store_dir=store_dir)
                 business = outcome.report.status.value
                 llm_calls = outcome.llm_calls
     t_e2e = perf_counter() - t0
@@ -395,7 +397,8 @@ def run_resilience(store_dir: Path, seed: int = 11) -> ResilienceOutcome:
                 bus=bus, planner=planner, evaluator=evaluator, executor=executor,
                 llm_client=llm_client, validator=validator, plan=plan,
                 report=report, result_data=result.data, catalog=CATALOG,
-                profile=result.data.get("profile"), state=state)
+                profile=result.data.get("profile"), state=state,
+                store_dir=store_dir)
             business = outcome.report.status.value
     except Exception:  # noqa: BLE001 — un crash ici INVALIDE la résilience
         crashed = True

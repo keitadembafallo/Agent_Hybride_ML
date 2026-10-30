@@ -119,6 +119,7 @@ PERSISTED = (
 
 class _Harness:
     def __init__(self, tmp_path: Path, threshold: float):
+        self.store_dir = tmp_path
         data = tmp_path / "data.csv"
         _write_dataset(data)
 
@@ -161,6 +162,7 @@ class _Harness:
             executor=self.executor, llm_client=self.llm, validator=self.validator,
             plan=self.plan, report=self.report, result_data=self.result_data,
             catalog=CATALOG, profile=self.profile, state=self.state,
+            store_dir=self.store_dir,
         )
 
     def events(self, event_type: str) -> list:
@@ -370,6 +372,18 @@ class TestSuggestionAppliedPayload:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class TestFinalStatePersisted:
+    def test_loop_writes_complete_model_card(self, tmp_path):
+        h = _Harness(tmp_path, threshold=0.999)
+        _inject_openai_sequence([json.dumps(["xgboost_model"]),
+                                 json.dumps(["log_transform_skewed_features"])])
+        outcome = h.run_loop()
+
+        card = json.loads((tmp_path / "model_card.json").read_text(encoding="utf-8"))
+        assert {"verdict", "reason", "auc_cv", "auc_test", "llm_calls", "suggestions_appliquees"} <= set(card)
+        assert card["auc_cv"] == pytest.approx(outcome.report.auc)
+        assert card["llm_calls"] == outcome.llm_calls
+        assert card["suggestions_appliquees"] == outcome.applied
+
     def test_state_has_full_report(self, tmp_path):
         h = _Harness(tmp_path, threshold=0.999)
         _inject_openai_sequence([json.dumps(["xgboost_model"]),

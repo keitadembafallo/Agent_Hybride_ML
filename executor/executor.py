@@ -81,6 +81,10 @@ class Executor:
 
         return result
 
+    def evaluate_holdout(self) -> dict:
+        """Delegate the one final hold-out measurement to the selected adapter."""
+        return self._adapter.evaluate_holdout()
+
     def _dispatch(self, plan: Plan) -> dict:
         tools_used = {step.tool for step in plan.steps}
         if tools_used <= _SKLEARN_TOOLS:

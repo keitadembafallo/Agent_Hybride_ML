@@ -1,0 +1,42 @@
+{
+  "0e419f9d-8c6a-4b91-8603-2a97fddb33e0": {
+    "status": "completed",
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.8389863547758284,
+        "log_loss": 0.496024536462085
+      },
+      "RandomForest": {
+        "auc": 0.7755444165970481,
+        "log_loss": 0.686524180440706
+      }
+    },
+    "verdict": "PASS",
+    "reason": "auc_threshold_met",
+    "auc_cv": 0.8389863547758284,
+    "auc_test": 0.8599498746867168,
+    "recommendation": "utilisable",
+    "holdout_skipped": false
+  },
+  "1be626c9-3da2-4ebc-9ce1-1c07c2724972": {
+    "status": "completed",
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.8389863547758284,
+        "log_loss": 0.496024536462085
+      },
+      "RandomForest": {
+        "auc": 0.7755444165970481,
+        "log_loss": 0.686524180440706
+      }
+    },
+    "verdict": "PASS",
+    "reason": "auc_threshold_met",
+    "auc_cv": 0.8389863547758284,
+    "auc_test": 0.8599498746867168,
+    "recommendation": "utilisable",
+    "holdout_skipped": false
+  }
+}

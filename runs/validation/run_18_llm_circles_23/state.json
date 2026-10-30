@@ -1,22 +1,28 @@
 {
-  "6dbad031-2427-4f56-99c0-4c191d39c9c8": {
+  "595ace90-853f-4e38-b3c2-cf1b5d117108": {
     "llm_calls_made": 1,
     "status": "completed",
     "best_model": "HistGradientBoosting",
     "models": {
       "LogisticRegression": {
-        "auc": 0.4481375000000001,
-        "log_loss": 0.6968160140817697
+        "auc": 0.4717111111111111,
+        "log_loss": 0.6950312691028043
       },
       "HistGradientBoosting": {
-        "auc": 0.9759062500000001,
-        "log_loss": 0.23997196669819026
+        "auc": 0.9756444444444444,
+        "log_loss": 0.24913364115528774
       }
     },
     "eval_status": "PASS",
-    "auc": 0.9759062500000001,
-    "f1": 0.940149625935162,
-    "log_loss": 0.23997196669819026,
-    "threshold": 0.75
+    "auc": 0.9756444444444444,
+    "f1": 0.9337748344370861,
+    "log_loss": 0.24913364115528774,
+    "threshold": 0.75,
+    "verdict": "PASS",
+    "reason": "auc_threshold_met",
+    "auc_cv": 0.9756444444444444,
+    "auc_test": 0.97925,
+    "recommendation": "utilisable",
+    "holdout_skipped": false
   }
 }

@@ -89,3 +89,16 @@ class TestFlamlDropIn:
         auc1 = a1["models"][a1["best_model"]]["auc"]
         auc2 = a2["models"][a2["best_model"]]["auc"]
         assert auc1 == pytest.approx(auc2, abs=1e-9)
+
+    def test_uses_the_same_train_only_holdout_contract(self, learnable_csv):
+        """FLAML inherits the split and one-shot final evaluation unchanged."""
+        adapter = _adapter()
+        result = adapter.run_pipeline(_steps(), learnable_csv)
+        assert result["holdout_skipped"] is False
+        assert result["train_size"] == 225
+        assert result["test_size"] == 75
+        assert not (set(result["train_indices"]) & set(result["test_indices"]))
+        holdout = adapter.evaluate_holdout()
+        assert holdout["train_size"] == 225
+        assert holdout["test_size"] == 75
+        assert 0.0 <= holdout["auc_test"] <= 1.0

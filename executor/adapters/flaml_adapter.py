@@ -25,6 +25,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from sklearn.base import clone
+
 from executor.adapters.sklearn_adapter import SklearnAdapter, SklearnAdapterError
 
 # Estimateurs FLAML autorisés — catalogue FERMÉ, dans l'esprit défaut-deny
@@ -60,8 +62,17 @@ class FLAMLAdapter(SklearnAdapter):
                 "FLAMLAdapter requires the 'flaml' package (pip install flaml)."
             ) from exc
 
-        X = self._ctx["_X"]
-        y = self._ctx["_y"]
+        # FLAML searches on a train-only transformed view.  The inherited
+        # ``_cross_validate`` still wraps its selected estimator in a fresh
+        # preprocessor Pipeline, so the reported CV AUC remains fold-isolated.
+        X_raw = self._ctx["_X_train"]
+        y = self._ctx["_y_train"]
+        preprocessor = clone(self._ctx["_preprocessor"])
+        X = preprocessor.fit_transform(X_raw, y)
+        # Compatibility-only diagnostic value used by the optional FLAML tests;
+        # it is never consumed by the sklearn CV or final hold-out path.
+        self._ctx["_X"] = X
+        self._ctx["_y"] = y
 
         automl = AutoML()
         automl.fit(

@@ -15,6 +15,7 @@ from planner.planner import Plan
 _EVENT_VALIDATION_PASSED = "evaluator.validation_passed"
 _EVENT_VALIDATION_FAILED = "evaluator.validation_failed"
 _EVENT_EVAL_DONE = "evaluator.eval_done"
+_EVENT_TEST_EVAL_DONE = "evaluator.test_eval_done"
 _EVENT_DRIFT_DETECTED = "evaluator.drift_detected"
 _EVENT_DRIFT_HALT = "evaluator.drift_halt"
 
@@ -385,3 +386,27 @@ class Evaluator:
             )
         )
         return report
+
+    def publish_holdout_evaluation(
+        self, holdout: dict[str, Any], report: EvalReport
+    ) -> dict[str, Any]:
+        """Publish the single final test measurement without affecting CV status."""
+        payload = {
+            "pipeline_id": report.pipeline_id,
+            "auc_cv": report.auc,
+            "auc_test": holdout.get("auc_test"),
+            "f1_test": holdout.get("f1_test"),
+            "logloss_test": holdout.get("logloss_test"),
+            "train_size": holdout.get("train_size"),
+            "test_size": holdout.get("test_size"),
+            "holdout_skipped": bool(holdout.get("holdout_skipped")),
+            "holdout_reason": holdout.get("holdout_reason", ""),
+            "gap": (
+                None if holdout.get("auc_test") is None
+                else report.auc - holdout["auc_test"]
+            ),
+        }
+        self._bus.publish(Event(
+            type=_EVENT_TEST_EVAL_DONE, source="evaluator", payload=payload
+        ))
+        return payload

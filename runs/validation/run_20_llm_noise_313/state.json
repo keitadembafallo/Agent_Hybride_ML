@@ -1,18 +1,24 @@
 {
-  "eca88210-9067-4a71-aa8b-ebdd48584dcc": {
+  "2807445a-291f-4f9b-9a00-486e340479cc": {
     "llm_calls_made": 1,
     "status": "completed",
     "best_model": "LogisticRegression",
     "models": {
       "LogisticRegression": {
-        "auc": 0.4920544622540072,
-        "log_loss": 0.6969779077710453
+        "auc": 0.4957548008534851,
+        "log_loss": 0.6996609321882147
       }
     },
     "eval_status": "FAIL",
-    "auc": 0.4920544622540072,
-    "f1": 0.44195804195804195,
-    "log_loss": 0.6969779077710453,
-    "threshold": 0.75
+    "auc": 0.4957548008534851,
+    "f1": 0.45989304812834225,
+    "log_loss": 0.6996609321882147,
+    "threshold": 0.75,
+    "verdict": "FAIL",
+    "reason": "correction_loop_exhausted",
+    "auc_cv": 0.4957548008534851,
+    "auc_test": 0.48149259703881553,
+    "recommendation": "non_exploitable",
+    "holdout_skipped": false
   }
 }

@@ -11,6 +11,7 @@ Zero LLM calls in the deterministic path.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from dataclasses import dataclass
@@ -76,6 +77,8 @@ def _build_components(data_path: Path, store_dir: Path):
         "executor.job_completed",
         "executor.job_failed",
         "evaluator.eval_done",
+        "evaluator.test_eval_done",
+        "pipeline.concluded",
     ):
         bus.subscribe(event_type, _persist)
 
@@ -97,6 +100,7 @@ def run_pipeline(objective: str, data_path: Path, store_dir: Path) -> int:
     Returns 0 on success, 1 on any error.
     """
     bus, store, state, planner, evaluator, executor = _build_components(data_path, store_dir)
+    events_before = len(store.get_all())
 
     t_start = time.perf_counter()
 
@@ -155,24 +159,161 @@ def run_pipeline(objective: str, data_path: Path, store_dir: Path) -> int:
     _ok(f"F1       : {report.f1:.4f}")
     _ok(f"Log-loss : {report.log_loss:.4f}")
 
+    final = _conclude_with_holdout(
+        bus=bus, evaluator=evaluator, executor=executor, state=state,
+        plan=plan, report=report, result_data=result.data, llm_calls=0,
+        applied=[], store_dir=store_dir, correction_attempted=False,
+    )
+
     # ── Summary ───────────────────────────────────────────────────────────────
     elapsed = time.perf_counter() - t_start
     _header("Summary")
-    status_label = "[PASS]" if report.status == EvalStatus.PASS else "[FAIL]"
-    print(f"  {status_label} AUC {report.auc:.4f} vs threshold {report.threshold}")
+    status_label = f"[{final.verdict}]"
+    print(f"  {status_label} reason={final.reason}")
+    _info(f"AUC CV          : {final.auc_cv:.4f}")
+    _info(
+        "AUC test        : " + (
+            "non mesurée (hold-out ignoré)" if final.auc_test is None
+            else f"{final.auc_test:.4f}"
+        )
+    )
+    if final.holdout_skipped:
+        _err("WARNING: hold-out ignoré; verdict fondé sur la CV seule.")
+    if final.verdict in ("PASS_WITH_RESERVE", "FAIL"):
+        _info(f"Recommendation  : {final.recommendation}")
+        _err(_final_warning(final))
     _info(f"Best model      : {result.data.get('best_model')}")
     _info(f"LLM calls       : 0   (cost: $0.00)")
-    _info(f"Events persisted: {len(store.get_all())}")
+    _info(f"Events persisted: {len(store.get_all()) - events_before}")
     _info(f"Elapsed         : {elapsed:.2f}s")
     print()
 
-    return 0 if report.status == EvalStatus.PASS else 1
+    return exit_code_for_verdict(final.verdict)
 
 
 # ── Résilience LLM (coupure réseau) ───────────────────────────────────────────
 
 _EVENT_LLM_UNAVAILABLE = "llm.unavailable"
 _EVENT_PIPELINE_CONCLUDED = "pipeline.concluded"
+MIN_USABLE_AUC = 0.6
+
+
+@dataclass(frozen=True)
+class FinalVerdict:
+    verdict: str
+    reason: str
+    recommendation: str
+    auc_cv: float
+    auc_test: float | None
+    holdout_skipped: bool
+
+
+def _final_verdict(
+    report: EvalReport,
+    holdout: dict,
+    *,
+    llm_outage: bool = False,
+    correction_attempted: bool = False,
+) -> FinalVerdict:
+    """Derive the post-loop business verdict; ``report.status`` remains CV-only."""
+    auc_test = holdout.get("auc_test")
+    skipped = bool(holdout.get("holdout_skipped"))
+    if report.status == EvalStatus.PASS:
+        if not skipped and auc_test is not None and auc_test < report.threshold:
+            verdict, reason = "PASS_WITH_RESERVE", "test_threshold_not_met"
+        else:
+            verdict, reason = "PASS", "auc_threshold_met"
+    elif llm_outage:
+        verdict, reason = "FAIL", "llm_unavailable_fallback"
+    elif not correction_attempted:
+        verdict, reason = "FAIL", "no_correction_attempted"
+    else:
+        verdict, reason = "FAIL", "correction_loop_exhausted"
+
+    usable_auc = report.auc if skipped else auc_test
+    if usable_auc is not None and usable_auc < MIN_USABLE_AUC:
+        recommendation = "non_exploitable"
+    elif verdict == "PASS":
+        recommendation = "utilisable"
+    else:
+        recommendation = "prudence"
+    return FinalVerdict(
+        verdict=verdict, reason=reason, recommendation=recommendation,
+        auc_cv=report.auc, auc_test=auc_test, holdout_skipped=skipped,
+    )
+
+
+def _final_warning(final: FinalVerdict) -> str:
+    """Return the user-visible warning for a non-terminal-success verdict."""
+    prefix = f"WARNING: verdict {final.verdict} — {final.reason}; recommendation={final.recommendation}."
+    if final.recommendation == "non_exploitable":
+        if final.verdict == "PASS_WITH_RESERVE":
+            return prefix + " Ne pas utiliser ce modèle malgré le mot PASS du verdict."
+        return prefix + " Ne pas utiliser ce modèle."
+    return prefix
+
+
+def exit_code_for_verdict(verdict: str) -> int:
+    """Map the terminal business verdict to the documented CLI exit code."""
+    return {"PASS": 0, "PASS_WITH_RESERVE": 2, "FAIL": 1}[verdict]
+
+
+def _conclude_with_holdout(
+    *, bus: EventBus, evaluator: Evaluator, executor: Executor, state: StateManager | None,
+    plan: Plan, report: EvalReport, result_data: dict, llm_calls: int,
+    applied: list[str], store_dir: Path | None, llm_outage: bool = False,
+    correction_attempted: bool = False,
+) -> FinalVerdict:
+    """Measure the untouched test set once, persist its trace and close the run."""
+    holdout = executor.evaluate_holdout()
+    test_event = evaluator.publish_holdout_evaluation(holdout, report)
+    final = _final_verdict(
+        report, holdout, llm_outage=llm_outage,
+        correction_attempted=correction_attempted,
+    )
+
+    existing = state.get_pipeline_state(plan.pipeline_id) if state is not None else None
+    existing = existing or {}
+    existing.update({
+        "status": "completed", "best_model": result_data.get("best_model"),
+        "verdict": final.verdict, "reason": final.reason,
+        "auc_cv": final.auc_cv, "auc_test": final.auc_test,
+        "recommendation": final.recommendation,
+        "holdout_skipped": final.holdout_skipped,
+    })
+    if state is not None:
+        state.set_pipeline_state(plan.pipeline_id, existing)
+
+    payload = {
+        "pipeline_id": plan.pipeline_id, "verdict": final.verdict,
+        # Kept for replay compatibility; new consumers must use ``verdict``.
+        "business_status": final.verdict, "reason": final.reason,
+        "auc_cv": final.auc_cv, "auc_test": final.auc_test,
+        "recommendation": final.recommendation, "llm_calls": llm_calls,
+        "holdout_skipped": final.holdout_skipped,
+        "holdout_reason": holdout.get("holdout_reason", ""),
+        "best_model": result_data.get("best_model"),
+        "gap": test_event["gap"],
+    }
+    bus.publish(Event(type=_EVENT_PIPELINE_CONCLUDED, source="orchestrator", payload=payload))
+
+    card = {
+        "pipeline_id": plan.pipeline_id, "verdict": final.verdict,
+        "reason": final.reason, "recommendation": final.recommendation,
+        "auc_cv": final.auc_cv, "auc_test": final.auc_test,
+        "f1_test": holdout.get("f1_test"), "logloss_test": holdout.get("logloss_test"),
+        "train_size": holdout.get("train_size"), "test_size": holdout.get("test_size"),
+        "holdout_skipped": final.holdout_skipped, "best_model": result_data.get("best_model"),
+        "llm_calls": llm_calls, "suggestions_appliquees": applied,
+        "drift_detected": existing.get("drift_detected"), "seuil": report.threshold,
+        "random_state": 42,
+    }
+    if store_dir is not None:
+        store_dir.mkdir(parents=True, exist_ok=True)
+        (store_dir / "model_card.json").write_text(
+            json.dumps(card, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    return final
 
 
 def _is_llm_outage(exc: Exception) -> bool:
@@ -245,6 +386,7 @@ def run_correction_loop(
     catalog: list[str],
     profile: dict | None = None,
     state: StateManager | None = None,
+    store_dir: Path | None = None,
 ) -> CorrectionOutcome:
     """
     Close the PEEM correction loop: while AUC < threshold AND LLM budget remains,
@@ -391,24 +533,13 @@ def run_correction_loop(
     # éventuel llm.unavailable. La trace se termine ainsi sur une ISSUE métier
     # (PASS/FAIL), pas seulement sur la détection d'une panne. reason distingue le
     # repli sur coupure LLM des arrêts normaux de la boucle.
-    if getattr(llm_client, "outage", None) is not None:
-        reason = "llm_unavailable_fallback"
-    elif current_report.status == EvalStatus.PASS:
-        reason = "auc_threshold_met"
-    else:
-        reason = "correction_loop_exhausted"
-    bus.publish(Event(
-        type=_EVENT_PIPELINE_CONCLUDED,
-        source="orchestrator",
-        payload={
-            "pipeline_id": current_plan.pipeline_id,
-            "business_status": current_report.status.value,
-            "auc": current_report.auc,
-            "threshold": current_report.threshold,
-            "llm_calls": llm_calls,
-            "reason": reason,
-        },
-    ))
+    _conclude_with_holdout(
+        bus=bus, evaluator=evaluator, executor=executor, state=state,
+        plan=current_plan, report=current_report, result_data=final_result_data,
+        llm_calls=llm_calls, applied=sorted(applied), store_dir=store_dir,
+        llm_outage=getattr(llm_client, "outage", None) is not None,
+        correction_attempted=True,
+    )
 
     return CorrectionOutcome(
         plan=current_plan,

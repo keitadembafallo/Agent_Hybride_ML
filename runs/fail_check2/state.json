@@ -1,0 +1,22 @@
+{
+  "dbb40469-b443-4f64-aca1-c801fcea828f": {
+    "status": "completed",
+    "best_model": "RandomForest",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.5066714107809999,
+        "log_loss": 0.7000827129753375
+      },
+      "RandomForest": {
+        "auc": 0.554722246931151,
+        "log_loss": 0.7143258447309767
+      }
+    },
+    "verdict": "FAIL",
+    "reason": "no_correction_attempted",
+    "auc_cv": 0.554722246931151,
+    "auc_test": 0.5182664397958162,
+    "recommendation": "non_exploitable",
+    "holdout_skipped": false
+  }
+}

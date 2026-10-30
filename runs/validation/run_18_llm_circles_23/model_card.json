@@ -1,0 +1,21 @@
+{
+  "pipeline_id": "595ace90-853f-4e38-b3c2-cf1b5d117108",
+  "verdict": "PASS",
+  "reason": "auc_threshold_met",
+  "recommendation": "utilisable",
+  "auc_cv": 0.9756444444444444,
+  "auc_test": 0.97925,
+  "f1_test": 0.9359605911330049,
+  "logloss_test": 0.22551353565105597,
+  "train_size": 600,
+  "test_size": 200,
+  "holdout_skipped": false,
+  "best_model": "HistGradientBoosting",
+  "llm_calls": 1,
+  "suggestions_appliquees": [
+    "xgboost_model"
+  ],
+  "drift_detected": null,
+  "seuil": 0.75,
+  "random_state": 42
+}

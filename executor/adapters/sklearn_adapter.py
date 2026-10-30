@@ -12,8 +12,8 @@ from sklearn.ensemble import (
 )
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import log_loss, roc_auc_score
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.metrics import f1_score, log_loss, roc_auc_score
+from sklearn.model_selection import StratifiedKFold, cross_val_predict, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
     KBinsDiscretizer,
@@ -24,6 +24,7 @@ from sklearn.preprocessing import (
     StandardScaler,
 )
 from sklearn.compose import ColumnTransformer
+from sklearn.base import clone
 
 # Map action names from templates to methods of this adapter
 _ACTION_REGISTRY: dict[str, str] = {
@@ -71,6 +72,9 @@ _LIGHTGBM_MODEL = "LightGBM" if _LIGHTGBM_AVAILABLE else "HistGradientBoosting"
 
 _DEFAULT_TARGET = "target"
 _CV_FOLDS = 5
+RANDOM_STATE = 42
+HOLDOUT_TEST_SIZE = 0.25
+MIN_TEST_PER_CLASS = 10
 
 # ── LLM-suggestion → concrete sklearn operation registry ──────────────────────
 #
@@ -158,8 +162,8 @@ class SklearnAdapter:
 
     State flows through a context dict across steps:
         _df          : raw DataFrame after load
-        _X, _y       : features and target after preprocessing
-        _preprocessor: fitted ColumnTransformer (reused for predictions)
+        _X_train, _y_train : raw train features and encoded labels
+        _X_test, _y_test   : untouched hold-out, when it is viable
         _models      : dict[model_name → trained sklearn estimator]
         _cv_results  : dict[model_name → {auc, log_loss, y_true, y_pred_proba}]
     """
@@ -253,8 +257,32 @@ class SklearnAdapter:
                 f"Target must be binary, found {len(le.classes_)} unique values."
             )
 
-        num_cols = X.select_dtypes(include=["number"]).columns.tolist()
-        cat_cols = X.select_dtypes(exclude=["number"]).columns.tolist()
+        # The hold-out is split before *any* feature preprocessing.  A small
+        # test partition is statistically unhelpful and can make metrics
+        # undefined, so fall back to CV-only with a traceable reason.
+        try:
+            X_train, X_test, y_train, y_test = train_test_split(
+                X, y_encoded,
+                test_size=HOLDOUT_TEST_SIZE,
+                stratify=y_encoded,
+                random_state=RANDOM_STATE,
+            )
+            test_counts = pd.Series(y_test).value_counts()
+            if len(test_counts) != 2 or int(test_counts.min()) < MIN_TEST_PER_CLASS:
+                raise ValueError(
+                    f"test_class_count_below_{MIN_TEST_PER_CLASS}: "
+                    f"{test_counts.to_dict()}"
+                )
+            holdout_skipped = False
+            holdout_reason = ""
+        except ValueError as exc:
+            X_train, y_train = X, y_encoded
+            X_test, y_test = None, None
+            holdout_skipped = True
+            holdout_reason = str(exc)
+
+        num_cols = X_train.select_dtypes(include=["number"]).columns.tolist()
+        cat_cols = X_train.select_dtypes(exclude=["number"]).columns.tolist()
 
         # Resolve cumulative enrichments into concrete transformers. The pipelines
         # below are constructed fresh every call from the dedup'd set, so a
@@ -286,17 +314,20 @@ class SklearnAdapter:
         if cat_cols:
             transformers.append(("cat", cat_pipeline, cat_cols))
 
-        preprocessor = ColumnTransformer(transformers=transformers, remainder="drop")
-        # Pass y only when a supervised transformer (TargetEncoder) is in play, so
-        # the baseline path stays byte-for-byte identical to before.
-        if use_target_encoder:
-            X_transformed = preprocessor.fit_transform(X, y_encoded)
-        else:
-            X_transformed = preprocessor.fit_transform(X)
-
-        self._ctx["_X"] = X_transformed
-        self._ctx["_y"] = y_encoded
-        self._ctx["_preprocessor"] = preprocessor
+        # This remains an unfitted template.  It is placed inside the model
+        # Pipeline below, so sklearn fits it independently inside every CV fold
+        # and only on the 75% train set for the final hold-out measurement.
+        self._ctx["_preprocessor"] = ColumnTransformer(
+            transformers=transformers, remainder="drop"
+        )
+        self._ctx["_X_train"] = X_train
+        self._ctx["_y_train"] = y_train
+        self._ctx["_X_test"] = X_test
+        self._ctx["_y_test"] = y_test
+        self._ctx["_holdout_skipped"] = holdout_skipped
+        self._ctx["_holdout_reason"] = holdout_reason
+        self._ctx["_train_indices"] = X_train.index.tolist()
+        self._ctx["_test_indices"] = [] if X_test is None else X_test.index.tolist()
 
     def _resolve_preprocessing_enrichments(self) -> tuple[list[tuple[str, Any]], bool]:
         """
@@ -320,8 +351,8 @@ class SklearnAdapter:
         return num_extra, use_target_encoder
 
     def _train(self, extra: dict) -> None:
-        X = self._ctx["_X"]
-        y = self._ctx["_y"]
+        X = self._ctx["_X_train"]
+        y = self._ctx["_y_train"]
         model_names: list[str] = list(
             extra.get("models", list(_MODEL_REGISTRY.keys()))
         )
@@ -339,7 +370,6 @@ class SklearnAdapter:
         models: dict[str, Any] = {}
         for name in model_names:
             clf = self._make_estimator(name)
-            clf.fit(X, y)
             models[name] = clf
 
         self._ctx["_models"] = models
@@ -373,14 +403,20 @@ class SklearnAdapter:
         return cls(random_state=42)
 
     def _cross_validate(self, extra: dict) -> None:
-        X = self._ctx["_X"]
-        y = self._ctx["_y"]
+        X = self._ctx["_X_train"]
+        y = self._ctx["_y_train"]
         models: dict[str, Any] = self._ctx["_models"]
         cv = StratifiedKFold(n_splits=self._cv_folds, shuffle=True, random_state=42)
 
         cv_results: dict[str, dict] = {}
         for name, clf in models.items():
-            probas = cross_val_predict(clf, X, y, cv=cv, method="predict_proba")[:, 1]
+            model_pipeline = Pipeline([
+                ("preprocessor", self._ctx["_preprocessor"]),
+                ("model", clf),
+            ])
+            probas = cross_val_predict(
+                model_pipeline, X, y, cv=cv, method="predict_proba"
+            )[:, 1]
             auc = float(roc_auc_score(y, probas))
             ll = float(log_loss(y, probas))
             cv_results[name] = {
@@ -395,6 +431,43 @@ class SklearnAdapter:
     def _write_report(self, extra: dict) -> None:
         # Placeholder — actual persistence is handled by memory module
         self._ctx["_report_written"] = True
+
+    def evaluate_holdout(self) -> dict:
+        """Fit the selected CV winner once on train, then score untouched test.
+
+        This method deliberately is not called by ``run_pipeline``: correction
+        iterations may run many times, while the test set must be seen exactly
+        once after the final CV-only decision.
+        """
+        if self._ctx.get("_holdout_skipped"):
+            return {
+                "holdout_skipped": True,
+                "holdout_reason": self._ctx.get("_holdout_reason", ""),
+                "auc_test": None,
+                "f1_test": None,
+                "logloss_test": None,
+                "train_size": int(len(self._ctx["_y_train"])),
+                "test_size": 0,
+            }
+
+        best_name = self._build_result()["best_model"]
+        clf = self._ctx["_models"][best_name]
+        final_pipeline = Pipeline([
+            ("preprocessor", clone(self._ctx["_preprocessor"])),
+            ("model", clone(clf)),
+        ])
+        final_pipeline.fit(self._ctx["_X_train"], self._ctx["_y_train"])
+        probas = final_pipeline.predict_proba(self._ctx["_X_test"])[:, 1]
+        y_test = self._ctx["_y_test"]
+        return {
+            "holdout_skipped": False,
+            "holdout_reason": "",
+            "auc_test": float(roc_auc_score(y_test, probas)),
+            "f1_test": float(f1_score(y_test, probas >= 0.5, zero_division=0)),
+            "logloss_test": float(log_loss(y_test, probas)),
+            "train_size": int(len(self._ctx["_y_train"])),
+            "test_size": int(len(y_test)),
+        }
 
     # ── Result builder ────────────────────────────────────────────────────────
 
@@ -416,4 +489,12 @@ class SklearnAdapter:
             "best_model": best_name if cv_results else None,
             "models": cv_results,
             "profile": self._ctx.get("_profile"),
+            "holdout_skipped": self._ctx.get("_holdout_skipped", False),
+            "holdout_reason": self._ctx.get("_holdout_reason", ""),
+            "train_size": int(len(self._ctx.get("_y_train", []))),
+            "test_size": int(
+                0 if self._ctx.get("_y_test") is None else len(self._ctx["_y_test"])
+            ),
+            "train_indices": self._ctx.get("_train_indices", []),
+            "test_indices": self._ctx.get("_test_indices", []),
         }

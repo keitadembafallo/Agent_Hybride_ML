@@ -1,0 +1,22 @@
+{
+  "76bc819e-4fa9-4b8c-9259-5e2124a74bee": {
+    "status": "completed",
+    "best_model": "RandomForest",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.5066714107809999,
+        "log_loss": 0.7000827129753374
+      },
+      "RandomForest": {
+        "auc": 0.554722246931151,
+        "log_loss": 0.7143258447309767
+      }
+    },
+    "verdict": "FAIL",
+    "reason": "correction_loop_exhausted",
+    "auc_cv": 0.554722246931151,
+    "auc_test": 0.5182664397958162,
+    "recommendation": "non_exploitable",
+    "holdout_skipped": false
+  }
+}

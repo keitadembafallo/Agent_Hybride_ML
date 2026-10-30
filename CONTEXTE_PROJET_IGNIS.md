@@ -7,6 +7,61 @@
 
 ---
 
+## 0. Instructions prioritaires pour les agents de développement (Windows + WSL2)
+
+> **Ces instructions priment sur les sections historiques de ce document qui
+> mentionnent PowerShell, Python Windows ou `.venv`.** Elles doivent être suivies
+> par tout agent intervenant sur ce dépôt.
+
+### Environnement d'exécution obligatoire
+
+- Le dépôt reste sur Windows :
+  `C:\Users\DELL\Documents\STAGE\Projet_IGNIS\developpement`.
+- Toutes les commandes Python (tests, scripts, Streamlit et imports) doivent
+  être exécutées dans **Ubuntu-24.04 sous WSL2**, avec l'interpréteur :
+  `/home/ubuntu/environnements/ignis/.venv-linux/bin/python` (Python 3.12.3).
+- Depuis PowerShell, la forme sûre est :
+
+  ```powershell
+  wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd /mnt/c/Users/DELL/Documents/STAGE/Projet_IGNIS/developpement && /home/ubuntu/environnements/ignis/.venv-linux/bin/python -m pytest"
+  ```
+
+- Ne pas employer `\.venv\Scripts\python.exe` ni le Python global Windows pour
+  ce projet. Ne pas réinstaller ou mettre à jour les dépendances sans besoin
+  technique démontré.
+- Ne jamais désactiver ou contourner Smart App Control, Windows Defender, WDAC
+  ou les politiques Code Integrity. Le contournement retenu est WSL2.
+- La dépendance système Linux `libgomp1` est déjà installée ; ne pas la confondre
+  avec une dépendance pip.
+
+### Préservation du dépôt et état constaté
+
+- Ne pas déplacer le projet, supprimer l'ancien environnement Windows `.venv`,
+  supprimer les données/traces/états, réinitialiser Git, changer de branche ou
+  de commit sans instruction explicite.
+- État constaté le 23 octobre 2026 : dépôt sur la branche `retour-feat`, avec de
+  nombreux fichiers non suivis (caches, journaux, résultats de runs, documents
+  et environnements). Ils appartiennent à l'utilisateur et doivent rester
+  intacts, sauf demande explicite.
+
+### Tests connus et méthode d'intervention
+
+- La dernière exécution connue de la suite complète comptait **552 réussites et
+  9 échecs fonctionnels**, tous dans `tests/campaign/test_campaign_weaknesses.py`.
+  Ce ne sont pas des erreurs d'installation.
+- Faiblesses identifiées : réponse LLM non JSON (W1), accès concurrent/corruption
+  de `StateManager` (W2/W4), lignes JSON invalides d'`EventStore` (W3),
+  classification trop large des pannes LLM dans `_is_llm_outage` (W5) et
+  validation des entrées ML (classe cible unique et longueurs incohérentes, W6).
+- Avant toute correction : inspecter les tests et le code concerné ; expliquer
+  brièvement le changement ; appliquer le correctif minimal ; exécuter d'abord
+  les tests ciblés, puis la suite complète ; signaler toute régression. Ne jamais
+  modifier une assertion de test pour masquer un défaut.
+- Le dashboard `dashboard/app.py` est volontairement **en lecture seule** ; ne
+  pas le transformer en interface d'édition sans demande explicite.
+
+---
+
 ## 1. Vue d'ensemble
 
 **IGNIS** est un prototype d'**agent hybride pour l'orchestration de pipelines
@@ -229,7 +284,10 @@ déterministe. Tant que `AUC < seuil` **ET** budget LLM restant :
 suggestion à essayer · LLM ne propose rien de neuf · coupure LLM (repli).
 
 Clôture explicite : `pipeline.concluded` avec `reason ∈ {auc_threshold_met,
-correction_loop_exhausted, llm_unavailable_fallback}`.
+test_threshold_not_met, no_correction_attempted, correction_loop_exhausted,
+llm_unavailable_fallback}`. `no_correction_attempted` désigne un FAIL du chemin
+CLI déterministe ; `correction_loop_exhausted` est réservé à une boucle hybride
+réellement tentée. En cas de coupure LLM, `llm_unavailable_fallback` est prioritaire.
 
 ---
 
@@ -444,6 +502,7 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 | `evaluator.validation_passed` / `_failed` | evaluator | validation structurelle du plan |
 | `executor.job_started` / `_completed` / `_failed` | executor | exécution (avec étape + cause si échec) |
 | `evaluator.eval_done` | evaluator | métriques calculées + statut PASS/FAIL |
+| `evaluator.test_eval_done` | evaluator | mesure unique du hold-out final (AUC CV/test, F1, log-loss, tailles, gap) |
 | `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension) |
 | `planner.llm_call_requested` | planner | intention d'appel LLM (avant budget) |
 | `llm.call_logged` | llm | appel effectué (tokens, coût estimé, prompt, réponse) |
@@ -451,7 +510,7 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 | `planner.llm_suggestions_validated` | planner | suggestions retenues |
 | `planner.suggestion_applied` | planner | correction appliquée + effet (auc_before→after) |
 | `llm.unavailable` | llm | coupure réseau/API détectée (repli déterministe) |
-| `pipeline.concluded` | orchestrator | clôture explicite (reason : seuil atteint / épuisé / repli) |
+| `pipeline.concluded` | orchestrator | clôture explicite (verdict PASS / PASS_WITH_RESERVE / FAIL, raison : notamment `no_correction_attempted` / `correction_loop_exhausted` / `llm_unavailable_fallback`, et recommandation) |
 
 ---
 

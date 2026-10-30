@@ -1,0 +1,19 @@
+{
+  "pipeline_id": "00d42465-8f08-495e-8a4b-4d0cc12f53b9",
+  "verdict": "PASS_WITH_RESERVE",
+  "reason": "test_threshold_not_met",
+  "recommendation": "non_exploitable",
+  "auc_cv": 1.0,
+  "auc_test": 0.0,
+  "f1_test": 0.0,
+  "logloss_test": 3.5332672708593167,
+  "train_size": 120,
+  "test_size": 40,
+  "holdout_skipped": false,
+  "best_model": "LogisticRegression",
+  "llm_calls": 0,
+  "suggestions_appliquees": [],
+  "drift_detected": null,
+  "seuil": 0.75,
+  "random_state": 42
+}

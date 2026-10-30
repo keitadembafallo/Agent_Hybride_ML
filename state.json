@@ -1,0 +1,16 @@
+{
+  "5a9e6ada-c8d4-41bf-8c23-d5c833778d3a": {
+    "status": "completed",
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.8499310776942356,
+        "log_loss": 0.4789059289349879
+      },
+      "RandomForest": {
+        "auc": 0.8091666666666667,
+        "log_loss": 0.546451843041788
+      }
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "1bd5bd38-2ccc-40fe-a7bc-844f4521b8c5": {
+    "status": "completed",
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 1.0,
+        "log_loss": 0.035274404587945854
+      },
+      "RandomForest": {
+        "auc": 1.0,
+        "log_loss": 2.2204460492503136e-16
+      }
+    },
+    "verdict": "PASS_WITH_RESERVE",
+    "reason": "test_threshold_not_met",
+    "auc_cv": 1.0,
+    "auc_test": 0.0,
+    "recommendation": "non_exploitable",
+    "holdout_skipped": false
+  },
+  "7c9a6bc6-65ae-444b-896f-4d79be000aef": {
+    "status": "completed",
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 1.0,
+        "log_loss": 0.035274404587945854
+      },
+      "RandomForest": {
+        "auc": 1.0,
+        "log_loss": 2.2204460492503136e-16
+      }
+    },
+    "verdict": "PASS_WITH_RESERVE",
+    "reason": "test_threshold_not_met",
+    "auc_cv": 1.0,
+    "auc_test": 0.0,
+    "recommendation": "non_exploitable",
+    "holdout_skipped": false
+  },
+  "35a500c6-9aa1-4d53-9a04-4d44ead28527": {
+    "status": "completed",
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 1.0,
+        "log_loss": 0.035274404587945854
+      },
+      "RandomForest": {
+        "auc": 1.0,
+        "log_loss": 2.2204460492503136e-16
+      }
+    },
+    "verdict": "PASS_WITH_RESERVE",
+    "reason": "test_threshold_not_met",
+    "auc_cv": 1.0,
+    "auc_test": 0.0,
+    "recommendation": "non_exploitable",
+    "holdout_skipped": false
+  },
+  "00d42465-8f08-495e-8a4b-4d0cc12f53b9": {
+    "status": "completed",
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 1.0,
+        "log_loss": 0.035274404587945854
+      },
+      "RandomForest": {
+        "auc": 1.0,
+        "log_loss": 2.2204460492503136e-16
+      }
+    },
+    "verdict": "PASS_WITH_RESERVE",
+    "reason": "test_threshold_not_met",
+    "auc_cv": 1.0,
+    "auc_test": 0.0,
+    "recommendation": "non_exploitable",
+    "holdout_skipped": false
+  }
+}

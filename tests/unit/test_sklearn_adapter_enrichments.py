@@ -98,7 +98,9 @@ class TestLogTransformNegatives:
             _steps(), negative_csv,
             enrichments=["log_transform_skewed_features"],
         )
-        X = adapter._ctx["_X"]
+        # The adapter now keeps raw train data: preprocessing is deliberately
+        # fitted inside each CV pipeline, not once on the whole dataset.
+        X = adapter._ctx["_X_train"]
         assert not np.isnan(np.asarray(X, dtype=float)).any()
 
 
@@ -136,13 +138,13 @@ class TestIdempotentRebuild:
         a1 = _adapter()
         a1.run_pipeline(_steps(), negative_csv,
                         enrichments=["log_transform_skewed_features"])
-        shape_once = np.asarray(a1._ctx["_X"]).shape
+        shape_once = np.asarray(a1._ctx["_X_train"]).shape
 
         a2 = _adapter()
         a2.run_pipeline(_steps(), negative_csv,
                         enrichments=["log_transform_skewed_features",
                                      "log_transform_skewed_features"])
-        shape_twice = np.asarray(a2._ctx["_X"]).shape
+        shape_twice = np.asarray(a2._ctx["_X_train"]).shape
 
         assert shape_once == shape_twice
 

@@ -1,0 +1,19 @@
+{
+  "pipeline_id": "dbb40469-b443-4f64-aca1-c801fcea828f",
+  "verdict": "FAIL",
+  "reason": "no_correction_attempted",
+  "recommendation": "non_exploitable",
+  "auc_cv": 0.554722246931151,
+  "auc_test": 0.5182664397958162,
+  "f1_test": 0.5128205128205128,
+  "logloss_test": 0.7258891503625347,
+  "train_size": 600,
+  "test_size": 200,
+  "holdout_skipped": false,
+  "best_model": "RandomForest",
+  "llm_calls": 0,
+  "suggestions_appliquees": [],
+  "drift_detected": null,
+  "seuil": 0.75,
+  "random_state": 42
+}

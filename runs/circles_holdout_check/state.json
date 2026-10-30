@@ -1,0 +1,28 @@
+{
+  "aa02e836-59bc-4788-80b7-f5def4fb547f": {
+    "llm_calls_made": 1,
+    "status": "completed",
+    "best_model": "XGBoost",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.4935666666666667,
+        "log_loss": 0.694887953935099
+      },
+      "XGBoost": {
+        "auc": 0.9773999999999999,
+        "log_loss": 0.20391415059566498
+      }
+    },
+    "eval_status": "PASS",
+    "auc": 0.9773999999999999,
+    "f1": 0.9384359400998337,
+    "log_loss": 0.2039141440665853,
+    "threshold": 0.75,
+    "verdict": "PASS",
+    "reason": "auc_threshold_met",
+    "auc_cv": 0.9773999999999999,
+    "auc_test": 0.9812000000000001,
+    "recommendation": "utilisable",
+    "holdout_skipped": false
+  }
+}
