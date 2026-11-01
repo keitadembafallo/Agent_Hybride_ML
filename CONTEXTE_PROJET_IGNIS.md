@@ -31,6 +31,8 @@
   technique démontré.
 - Ne jamais désactiver ou contourner Smart App Control, Windows Defender, WDAC
   ou les politiques Code Integrity. Le contournement retenu est WSL2.
+- WSL2 est donc imposé pour exécuter l'environnement Linux sans désactiver ni
+  contourner ces protections Windows.
 - La dépendance système Linux `libgomp1` est déjà installée ; ne pas la confondre
   avec une dépendance pip.
 
@@ -46,8 +48,9 @@
 
 ### Tests connus et méthode d'intervention
 
-- La dernière exécution connue de la suite complète comptait **552 réussites et
-  9 échecs fonctionnels**, tous dans `tests/campaign/test_campaign_weaknesses.py`.
+- Vérification la plus récente, le **1er novembre 2026** : **575 réussites** avec
+  `pytest --ignore=tests/campaign -q`; `pytest tests/campaign -q` conserve
+  **9 échecs connus**, tous dans `tests/campaign/test_campaign_weaknesses.py`.
   Ce ne sont pas des erreurs d'installation.
 - Faiblesses identifiées : réponse LLM non JSON (W1), accès concurrent/corruption
   de `StateManager` (W2/W4), lignes JSON invalides d'`EventStore` (W3),
@@ -151,7 +154,7 @@ developpement/
 │   ├── run_validation.py   # Banc de validation finale : 20 runs + métriques → results.json
 │   ├── inject_incident.py  # Injecte une panne (colonne cible absente) pour tester le replay
 │   └── inject_drift.py     # Injecte une dérive de données pour tester la détection PSI
-├── tests/                  # 22 fichiers, ~473 tests (unit / integration / security)
+├── tests/                  # suites unit / integration / security + campagne séparée
 └── runs/                   # Traces produites (act1, act2, drift, incident, validation…)
 ```
 
@@ -208,15 +211,29 @@ developpement/
 - **`SklearnAdapter`** exécute concrètement chaque step du template :
   `read_csv → profile → impute_and_encode → train → cross_validate → write_report`.
   - Baseline : **LogisticRegression + RandomForest**, sélection du meilleur par AUC.
+  - La cible est configurée par `--target NAME` (défaut `Churn`). Elle est retirée
+    de `X` avant le prétraitement. Absente, elle produit `executor.job_failed`
+    avec son nom et les colonnes disponibles ; avec un nombre de classes différent
+    de deux, elle est refusée. Dans les deux cas, le CLI retourne `1`.
   - Nettoyage robuste : `SimpleImputer` (médian/most_frequent), `OneHotEncoder`
-    `handle_unknown='ignore'`, `LabelEncoder` sur la cible (binaire obligatoire).
-  - **Cross-validation** : `StratifiedKFold(5)`, `cross_val_predict` (proba
-    out-of-fold) → AUC/log-loss honnêtes.
+    `handle_unknown='ignore'`, `LabelEncoder` sur la cible binaire. `LabelEncoder`
+    trie les libellés : la classe encodée `1` est la classe positive ; le mapping
+    est conservé dans `target_classes`. Il n'existe pas d'option `--positive-label`.
+  - **Séparation et évaluation** : split stratifié 75/25, `random_state=42`.
+    Le hold-out est ignoré si une de ses classes contient moins de 10 exemples ;
+    la raison est tracée. La CV utilise `StratifiedKFold(5)` et
+    `cross_val_predict` sur le train. Le prétraitement reste dans un `Pipeline`
+    sklearn : ajusté par pli de CV, puis sur le train seul pour le hold-out. Cela
+    corrige l'ancien ajustement sur tout le dataset avant la CV.
+  - Le profilage et l'encodage des étiquettes portent encore sur le dataset complet
+    avant le split ; ils ne transforment aucune variable explicative.
   - **Enrichissements** (suggestions LLM validées) : le `ColumnTransformer` est
     **reconstruit intégralement à chaque run** depuis l'ensemble cumulatif →
     application **idempotente** (une même suggestion ne s'empile jamais).
   - **Modèles « boostés »** : `xgboost_model`/`lightgbm_model` sont réalisés via
-    `HistGradientBoostingClassifier` (**pas** de dépendance xgboost/lightgbm réelle).
+    les vrais boosters lorsqu'ils sont installés, avec repli sur
+    `HistGradientBoostingClassifier`. `FLAMLAdapter` existe, mais le CLI ne le
+    sélectionne pas : `main.py` instancie l'adaptateur sklearn.
 
 ### 3.5 LLM (`llm/`)
 
@@ -289,6 +306,30 @@ llm_unavailable_fallback}`. `no_correction_attempted` désigne un FAIL du chemin
 CLI déterministe ; `correction_loop_exhausted` est réservé à une boucle hybride
 réellement tentée. En cas de coupure LLM, `llm_unavailable_fallback` est prioritaire.
 
+### 4.1 Verdict métier et hold-out
+
+La **CV pilote la boucle** : un enrichissement éventuel est choisi après une
+évaluation CV et repasse impérativement par l'Evaluator. Après la dernière
+évaluation CV — et seulement alors — le meilleur modèle est ajusté une fois sur
+le train et mesuré une fois sur le hold-out. Cette mesure ne relance jamais la
+boucle de correction.
+
+| Verdict | Condition | Code CLI |
+|---|---|---|
+| `PASS` | CV au seuil et, si le hold-out est disponible, test au seuil | 0 |
+| `PASS_WITH_RESERVE` | CV au seuil mais hold-out disponible sous le seuil (`test_threshold_not_met`) | 2 |
+| `FAIL` | CV sous le seuil, ou terminaison de la boucle sans atteindre le seuil | 1 |
+
+La recommandation est `non_exploitable` lorsque l'AUC utilisable (test si
+disponible, sinon CV) est inférieure à `0.6`; elle est `utilisable` pour un
+`PASS`, et `prudence` dans les autres cas.
+
+Les raisons terminales sont : `auc_threshold_met` (conditions de `PASS`
+remplies), `test_threshold_not_met` (cas `PASS_WITH_RESERVE`),
+`no_correction_attempted` (FAIL du chemin CLI déterministe),
+`correction_loop_exhausted` (boucle hybride réellement tentée sans atteindre le
+seuil) et `llm_unavailable_fallback` (coupure LLM observée par la boucle).
+
 ---
 
 ## 5. Résultats obtenus (banc de validation — `runs/validation/results.json`)
@@ -306,12 +347,12 @@ s'il se termine **de bout en bout sans défaillance technique** (`job_failed` /
 | Métrique | Cible | Mesuré | Verdict |
 |---|---|---|---|
 | Taux de réussite sans intervention humaine | ≥ 95 % | **100 %** (20/20) | ✅ |
-| Latence de planification P99 (objectif → plan validé) | < 1 s | **8.90 ms** | ✅ |
-| Latence E2E déterministe P99 (hors LLM) | < 10 s | **1.558 s** (16 runs) | ✅ |
-| Latence E2E déterministe max | < 10 s | **1.568 s** | ✅ |
+| Latence de planification P99 (objectif → plan validé) | < 1 s | **10.72 ms** | ✅ |
+| Latence E2E déterministe P99 (hors LLM) | < 10 s | **1.963 s** (16 runs) | ✅ |
+| Latence E2E déterministe max | < 10 s | **2.100 s** | ✅ |
 | Taux de rejet des suggestions non conformes | 100 % | **100 %** (10/10) | ✅ |
 | Résilience à la coupure LLM | Oui (binaire) | **Oui** (`llm.unavailable` émis, pas de crash) | ✅ |
-| Diagnostic d'incident via replay | < 5 min | **cause restituée en clair instantanément** (replay 12.84 ms) | ✅ |
+| Diagnostic d'incident via replay | < 5 min | **cause restituée en clair instantanément** (replay 0.61 ms) | ✅ |
 
 **Estimation (non mesurée en réel)** :
 
@@ -323,6 +364,13 @@ s'il se termine **de bout en bout sans défaillance technique** (`job_failed` /
 > `type:"estimation"`, `cost_basis:"mock"`. Le champ `real_cost_usd: null` est
 > le point d'extension prévu quand une clé API sera fournie. **Il n'est pas
 > comptabilisé comme une métrique mesurée.**
+
+Les mesures sont celles du `results.json` présent dans le dépôt : 20 runs sur
+l'environnement WSL documenté en §0. Le P99 E2E est proche du maximum observé
+(1.963 s contre 2.100 s), ce qui est cohérent avec un échantillon de 16 runs.
+Une P99 sur 20 runs ne constitue pas une latence unique et stable : des relances
+précédentes, dans le même environnement, ont donné 47 à 96 ms pour la
+planification et 1.7 à 2.7 s pour l'E2E.
 
 ### 5.2 Répartition des 20 runs
 
@@ -356,13 +404,11 @@ s'il se termine **de bout en bout sans défaillance technique** (`job_failed` /
 > ⚠️ Environnement **Windows / PowerShell**. Se placer dans le dossier
 > `developpement/`.
 
-### 6.1 Installation
+### 6.1 Installation et environnement
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
+Les commandes Python documentées pour ce dépôt s'exécutent dans Ubuntu-24.04
+sous WSL2 avec `/home/ubuntu/environnements/ignis/.venv-linux/bin/python`
+(voir §0). Ne pas recréer ni modifier l'environnement pour lancer un exemple.
 
 Clés API **optionnelles** (le chemin déterministe et le banc mocké n'en ont pas
 besoin) :
@@ -375,16 +421,21 @@ Copy-Item .env.example .env
 ### 6.2 Lancer un pipeline (chemin déterministe)
 
 ```powershell
-python main.py "pipeline churn CSV classification" --data chemin/vers/data.csv
+wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd /mnt/c/Users/DELL/Documents/STAGE/Projet_IGNIS/developpement && /home/ubuntu/environnements/ignis/.venv-linux/bin/python main.py \"pipeline classification CSV\" --data chemin/vers/data.csv --target Fraude"
 ```
 
-- Le CSV doit contenir une colonne cible **binaire** nommée `Churn`
-  (l'adaptateur est câblé sur `target_col="Churn"`).
+- `--target NAME` désigne la colonne cible binaire ; son défaut est `Churn`.
+  Les noms contenant espaces ou accents sont acceptés.
 - Options : `--data PATH` (défaut `data.csv`), `--store-dir DIR` (où écrire
-  `events.jsonl` / `state.json`, défaut dossier courant).
+  `events.jsonl` / `state.json`, défaut dossier courant) et `--target NAME`.
+- Si la cible est absente, le message cite son nom et la liste des colonnes
+  disponibles. Si elle n'a pas exactement deux classes, le message indique le
+  nombre trouvé et le support binaire exclusif. Ces deux cas retournent `1`.
 - Sortie : affichage étape par étape (Planner → validation → exécution →
-  évaluation) + résumé (statut PASS/FAIL, best model, appels LLM, latence).
-- Code de sortie : `0` si PASS, `1` si FAIL ou erreur.
+  évaluation) + résumé (`reason`, AUC CV, AUC test, recommandation,
+  avertissements éventuels, meilleur modèle, appels LLM, latence).
+- Codes de sortie : `0` (`PASS`), `2` (`PASS_WITH_RESERVE`), `1` (`FAIL` ou
+  erreur d'exécution).
 
 Générer un jeu de données de démonstration :
 ```powershell
@@ -423,8 +474,10 @@ rejetées), dérive, timeline complète.
 
 ## 7. Comment tester
 
-Suite de tests : **22 fichiers, ~473 tests** (`tests/unit/`,
-`tests/integration/`, `tests/security/`).
+Vérification la plus récente : **575 tests passent hors `tests/campaign`**.
+La campagne contient **9 échecs connus documentés** ; elle est séparée de la
+suite nominale. Les répertoires restent `tests/unit/`, `tests/integration/` et
+`tests/security/`.
 
 ```powershell
 # Toute la suite
@@ -466,6 +519,11 @@ Répartition indicative :
 | `integration/test_resilience.py` | 6 | coupure LLM |
 | `integration/test_adversarial.py` | 5 | injections E2E |
 | `unit/test_sklearn_adapter_enrichments.py` | 11 | idempotence enrichissements |
+| `unit/test_holdout_verdict.py` | 15 | split, hold-out, verdict, avertissement et code de sortie |
+| `integration/test_configurable_target.py` | 9 | `--target`, mapping, erreurs et adaptateur FLAML |
+
+Ce tableau est indicatif et **non exhaustif**. Le comptage de ces deux fichiers
+provient de `pytest --collect-only -q` (24 tests collectés ensemble).
 
 ---
 
@@ -488,21 +546,41 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 5. **Périmètre : un seul template** (`tabular_classification_v1`). Tout objectif
    hors périmètre est **rejeté proprement** (défaut-deny voulu). Étendre =
    ajouter des templates, sans toucher au moteur.
-6. **Modèles boostés** mappés sur `HistGradientBoosting` (pas de dépendance
-   xgboost/lightgbm). `lightgbm_model` peut apparaître « non applicable sur ce
-   stack » selon l'environnement — attendu, pas une panne.
+6. **Boosters optionnels** : les suggestions utilisent XGBoost ou LightGBM quand
+   ces bibliothèques sont installées, sinon le repli est
+   `HistGradientBoostingClassifier`. Le résultat dépend donc des dépendances
+   disponibles, tout en restant sans crash.
+7. **Chemin CLI et boucle LLM** : le CLI suit le chemin déterministe ; la boucle
+   LLM est atteinte par `run_correction_loop` dans le banc et l'Acte 2, pas par
+   une option CLI. FLAML n'est pas sélectionnable depuis le CLI.
+8. **Matching Planner permissif** : `classification` ou `csv` suffisent à
+   sélectionner le template tabulaire. Ce matching par mots-clés ne comprend pas
+   le domaine métier.
+9. **Sémantique de la classe positive** : `LabelEncoder` fixe la classe positive
+   à l'ordre alphabétique encodé `1`; aucune option `--positive-label` n'existe.
+10. **Données hors entraînement** : le profilage couvre le dataset complet avant
+    split et le drift n'exclut pas explicitement la cible si on lui passe un
+    DataFrame brut. Ces deux limites sont distinctes de la matrice `X` utilisée
+    par l'adaptateur, dont la cible est retirée.
+11. **Réserve démontrée sur données fabriquées** : `PASS_WITH_RESERVE` est
+    couvert par `runs/holdout_reserve_check`, avec CV à 1.0 et AUC test à 0.0 ;
+    ce n'est pas une démonstration sur données réelles.
+12. **Campagne de faiblesses** : `tests/campaign` contient 9 échecs connus et
+    documentés ; ils ne sont pas résolus par le présent prototype.
 
 ---
 
 ## 9. Glossaire des événements (types tracés dans `events.jsonl`)
 
-| Événement | Source | Signification |
+| Événement | Source | Champs et signification |
 |---|---|---|
 | `planner.plan_created` | planner | plan produit (template, steps, contraintes) |
 | `evaluator.validation_passed` / `_failed` | evaluator | validation structurelle du plan |
-| `executor.job_started` / `_completed` / `_failed` | executor | exécution (avec étape + cause si échec) |
-| `evaluator.eval_done` | evaluator | métriques calculées + statut PASS/FAIL |
-| `evaluator.test_eval_done` | evaluator | mesure unique du hold-out final (AUC CV/test, F1, log-loss, tailles, gap) |
+| `executor.job_started` | executor | début d'exécution : `pipeline_id`, `target` |
+| `executor.job_completed` | executor | succès : `pipeline_id`, `target`, `target_classes`, `best_model`, `models` (AUC/log-loss par modèle) |
+| `executor.job_failed` | executor | échec : `pipeline_id`, `target`, `target_classes: null`, `step`, `action`, `error` |
+| `evaluator.eval_done` | evaluator | CV : `pipeline_id`, `target`, `target_classes`, `status`, `auc`, `f1`, `log_loss`, `threshold` |
+| `evaluator.test_eval_done` | evaluator | mesure unique après la dernière CV et la boucle : `pipeline_id`, `auc_cv`, `auc_test`, `f1_test`, `logloss_test`, `train_size`, `test_size`, `holdout_skipped`, `holdout_reason`, `gap`. Cet événement ne porte pas actuellement `target`. |
 | `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension) |
 | `planner.llm_call_requested` | planner | intention d'appel LLM (avant budget) |
 | `llm.call_logged` | llm | appel effectué (tokens, coût estimé, prompt, réponse) |
@@ -510,7 +588,31 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 | `planner.llm_suggestions_validated` | planner | suggestions retenues |
 | `planner.suggestion_applied` | planner | correction appliquée + effet (auc_before→after) |
 | `llm.unavailable` | llm | coupure réseau/API détectée (repli déterministe) |
-| `pipeline.concluded` | orchestrator | clôture explicite (verdict PASS / PASS_WITH_RESERVE / FAIL, raison : notamment `no_correction_attempted` / `correction_loop_exhausted` / `llm_unavailable_fallback`, et recommandation) |
+| `pipeline.concluded` | orchestrator | clôture : `pipeline_id`, `verdict`, `business_status` (compatibilité replay), `target`, `target_classes`, `reason`, `auc_cv`, `auc_test`, `recommendation`, `llm_calls`, `holdout_skipped`, `holdout_reason`, `best_model`, `gap` |
+
+`target_classes` est le mapping sérialisable `{classe: 0 ou 1}` fourni par
+`LabelEncoder`; la valeur `1` désigne la classe positive. Les consommateurs de
+replay et dashboard lisent les événements sans dépendre de ces champs ajoutés.
+
+### 9.1 `model_card.json`
+
+Une carte réelle contient les champs suivants :
+
+| Champ | Description |
+|---|---|
+| `pipeline_id` | identifiant du pipeline. |
+| `verdict`, `reason`, `recommendation` | conclusion métier, sa cause et l'usage recommandé. |
+| `target` | nom de la colonne cible effectivement utilisée. |
+| `target_classes` | mapping `LabelEncoder` classe → `0/1`; `1` est la classe positive, selon l'ordre alphabétique. |
+| `auc_cv`, `auc_test`, `f1_test`, `logloss_test` | métriques CV et hold-out (`null` si hold-out ignoré). |
+| `train_size`, `test_size`, `holdout_skipped` | tailles réellement évaluées et état du hold-out. |
+| `best_model`, `llm_calls`, `suggestions_appliquees` | modèle retenu et historique de correction. |
+| `drift_detected`, `seuil`, `random_state` | état de dérive disponible, seuil AUC et seed. |
+
+Exemple réel d'un run avec `--target Fraude` : `target` vaut `Fraude` et
+`target_classes` vaut `{ "No": 0, "Yes": 1 }`. Son hold-out était ignoré car
+le petit jeu synthétique ne fournissait pas 10 exemples par classe dans le test ;
+les métriques de test y sont donc `null`.
 
 ---
 
@@ -535,7 +637,7 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 
 Commande :
 ```powershell
-python main.py "pipeline churn CSV classification" --data runs/act1/data.csv
+python main.py "pipeline churn CSV classification" --data runs/act1/data.csv --store-dir runs/doc_check_a1
 ```
 
 Sortie :
@@ -544,7 +646,7 @@ Sortie :
   Step 1 — Planner
 ────────────────────────────────────────────────────────────
   [OK]  Template matched : tabular_classification_v1
-  [OK]  Pipeline ID      : 54a1a1ec-a682-45a5-abe1-0d1f01664b79
+  [OK]  Pipeline ID      : fc4bc2c3-06f2-4f6a-979c-09d63ee933a5
         Steps (6)        : load_data → profile → clean → train_baseline → evaluate → report
         Max LLM calls    : 2
         Min AUC threshold: 0.75
@@ -558,27 +660,31 @@ Sortie :
   Step 3 — Executor: run
 ────────────────────────────────────────────────────────────
   [OK]  Execution succeeded  (2 model(s) trained)
-          LogisticRegression        AUC=0.8499  log-loss=0.4789 ← best
-          RandomForest              AUC=0.8092  log-loss=0.5465
+          LogisticRegression        AUC=0.8390  log-loss=0.4960 ← best
+          RandomForest              AUC=0.7755  log-loss=0.6865
 
 ────────────────────────────────────────────────────────────
   Step 4 — Evaluator: evaluate_result
 ────────────────────────────────────────────────────────────
-  [OK]  AUC      : 0.8499  (threshold: 0.75)
-  [OK]  F1       : 0.7473
-  [OK]  Log-loss : 0.4789
+  [OK]  AUC      : 0.8390  (threshold: 0.75)
+  [OK]  F1       : 0.7413
+  [OK]  Log-loss : 0.4960
 
 ────────────────────────────────────────────────────────────
   Summary
 ────────────────────────────────────────────────────────────
-  [PASS] AUC 0.8499 vs threshold 0.75
+  [PASS] reason=auc_threshold_met
+        AUC CV          : 0.8390
+        AUC test        : 0.8599
         Best model      : LogisticRegression
         LLM calls       : 0   (cost: $0.00)
-        Events persisted: 5
-        Elapsed         : 1.46s
+        Events persisted: 7
+        Elapsed         : 1.98s
 ```
 
-→ **AUC 0.8499 ≥ seuil 0.75 dès le baseline : PASS, 0 appel LLM, 0 coût.**
+→ **Ce run réel termine en `PASS` avec 7 événements persistés.** Il ne contient
+ni ligne `Recommendation` ni avertissement : ces lignes ne sont affichées que
+pour les verdicts `PASS_WITH_RESERVE` ou `FAIL`, ou quand le hold-out est ignoré.
 
 ### A.2 Trace `events.jsonl` — 1 ligne brute
 
@@ -601,7 +707,7 @@ d'un `planner.plan_created` :
 }
 ```
 
-### A.3 Séquence d'événements — run déterministe (5 événements)
+### A.3 Séquence d'événements — run déterministe (7 événements)
 
 ```
 planner.plan_created          (planner)
@@ -609,41 +715,22 @@ evaluator.validation_passed   (evaluator)
 executor.job_started          (executor)
 executor.job_completed        (executor)
 evaluator.eval_done           (evaluator)   → status=PASS
+evaluator.test_eval_done      (evaluator)   → auc_cv=0.8390, auc_test=0.8599
+pipeline.concluded            (orchestrator)→ verdict=PASS, reason=auc_threshold_met
 ```
 
-### A.4 Séquence d'événements — chemin LLM hybride (run réel `run_17_llm_circles_11`)
+### A.4 Chemin LLM hybride — mesure hold-out disponible
 
-Dataset **non linéaire** (cercles) : le baseline échoue, le LLM est sollicité une
-fois, sa suggestion non conforme est rejetée, la suggestion valide est appliquée,
-le pipeline repasse en PASS.
+Le run `runs/circles_holdout_check` est un jeu de cercles synthétique avec LLM
+mocké : après une correction validée et revalidée, il mesure **AUC CV 0.9774** et
+**AUC test 0.9812**, puis conclut `PASS` avec `reason=auc_threshold_met` et un
+appel LLM. La trace démontre la séquence : `eval_done` CV, re-validation du plan
+enrichi, nouvel `eval_done`, un unique `evaluator.test_eval_done`, puis
+`pipeline.concluded`.
 
-```
-planner.plan_created                (planner)
-evaluator.validation_passed         (evaluator)
-executor.job_started                (executor)
-executor.job_completed              (executor)
-evaluator.eval_done                 (evaluator)   → status=FAIL  auc=0.4665  seuil=0.75
-planner.llm_call_requested          (planner)
-llm.call_logged                     (llm)         → openai, in=64tok out=12tok, cost=$0.0005,
-                                                    resp=["xgboost_model", "svm_rbf"]
-llm.suggestions_rejected            (response_validator) → ['svm_rbf']  reason=not_in_catalog
-planner.llm_suggestions_validated   (planner)     → ['xgboost_model']
-evaluator.validation_passed         (evaluator)   ← re-validation du plan enrichi (obligatoire)
-executor.job_started                (executor)    ← ré-entraînement
-executor.job_completed              (executor)
-evaluator.eval_done                 (evaluator)   → status=PASS  auc=0.9806  seuil=0.75
-planner.suggestion_applied          (planner)     → ['xgboost_model']  auc 0.4665→0.9806 (Δ+0.5141)  passed=True
-pipeline.concluded                  (orchestrator)→ business=PASS  llm_calls=1  reason=auc_threshold_met
-```
-
-**Ce que cette trace démontre, point par point :**
-- Le LLM n'est appelé **qu'après** un `FAIL` (AUC 0.4665 < 0.75) — jamais en amont.
-- Une suggestion hors catalogue (`svm_rbf`) est **rejetée et tracée**, une seule
-  (`xgboost_model`) est retenue.
-- Le plan enrichi **repasse `validation_passed`** avant tout ré-entraînement
-  (l'Evaluator n'est jamais court-circuité).
-- L'effet est **mesuré et tracé** : AUC 0.4665 → 0.9806 (Δ +0.5141) → PASS.
-- Clôture explicite avec `reason=auc_threshold_met` : **1 seul appel LLM** a suffi.
+Une suggestion hors catalogue reste rejetée avant application ; l'Evaluator n'est
+jamais court-circuité. Les valeurs de CV et de test sont distinctes : le test est
+mesuré après la boucle, et ne déclenche pas de nouvelle correction.
 
 ### A.5 Séquence d'événements — résilience à la coupure LLM (run réel `run_resilience`)
 
@@ -656,7 +743,7 @@ planner.plan_created                (planner)
 evaluator.validation_passed         (evaluator)
 executor.job_started                (executor)
 executor.job_completed              (executor)
-evaluator.eval_done                 (evaluator)   → status=FAIL  auc=0.4665  seuil=0.75
+evaluator.eval_done                 (evaluator)   → status=FAIL
 planner.llm_call_requested          (planner)     ← intention d'appel (avant budget)
 llm.unavailable                     (llm)         → error="ConnectionError: simulated LLM API outage",
                                                     stage=enhance, fallback=deterministic
@@ -672,11 +759,13 @@ pipeline.concluded                  (orchestrator)→ business=FAIL  llm_calls=0
   détection de panne : le pipeline conclut proprement (`reason=llm_unavailable_fallback`).
 - **Aucun crash** : la résilience est une propriété observable de l'agent.
 
-### A.6 Séquence d'événements — détection de dérive PSI (run réel `run_14_drift_201`)
+### A.6 Séquence d'événements — détection de dérive PSI (run `run_14_drift_201`)
 
 Dataset **dérivé** : `MonthlyCharges` et `tenure` sont décalés par rapport à une
 référence persistée. La dérive est calculée **en amont de l'entraînement** ;
-politique par défaut **alerter & continuer** → le pipeline poursuit et réussit.
+politique par défaut **alerter & continuer**. Les chiffres de cette annexe ont
+été mesurés **avant l'introduction du hold-out** ; aucun run de dérive actuel
+avec carte/événement de hold-out n'est ici revendiqué.
 
 ```
 planner.plan_created                (planner)
@@ -686,7 +775,7 @@ evaluator.drift_detected            (evaluator)   → features=['MonthlyCharges'
                                                     psi={'MonthlyCharges': 2.3418, 'tenure': 4.2279}
 executor.job_started                (executor)    ← l'entraînement démarre APRÈS la détection
 executor.job_completed              (executor)
-evaluator.eval_done                 (evaluator)   → status=PASS  auc=0.8450
+evaluator.eval_done                 (evaluator)   → status=PASS (mesure avant hold-out)
 ```
 
 **Ce que cette trace démontre :**
@@ -695,8 +784,8 @@ evaluator.eval_done                 (evaluator)   → status=PASS  auc=0.8450
 - Le PSI est **par feature** et comparé au seuil d'alerte 0.2 ; ici les deux
   features dépassent largement (2.34 et 4.23) → dérive signalée.
 - Politique **alerter & continuer** : le pipeline n'est **pas** interrompu, il
-  s'entraîne et **réussit** (PASS, AUC 0.8450). La dérive est une **information de
-  supervision**, pas une défaillance technique.
+  s'entraîne et réussit. La dérive est une **information de supervision**, pas
+  une défaillance technique.
 - (Un arrêt préventif `evaluator.drift_halt` existe en mode opt-in
   `halt_on_drift=True` avec seuil de suspension PSI ≥ 0.3 — non déclenché ici.)
 ```

@@ -1,0 +1,52 @@
+{
+  "473590da-9596-4998-94f0-48f506475bfe": {
+    "status": "completed",
+    "target": "Churn",
+    "target_classes": {
+      "No": 0,
+      "Yes": 1
+    },
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.8389863547758284,
+        "log_loss": 0.496024536462085
+      },
+      "RandomForest": {
+        "auc": 0.7755444165970481,
+        "log_loss": 0.686524180440706
+      }
+    },
+    "verdict": "PASS",
+    "reason": "auc_threshold_met",
+    "auc_cv": 0.8389863547758284,
+    "auc_test": 0.8599498746867168,
+    "recommendation": "utilisable",
+    "holdout_skipped": false
+  },
+  "08679b24-2d39-4bd3-8bb0-f9ee99d481a5": {
+    "status": "completed",
+    "target": "Churn",
+    "target_classes": {
+      "No": 0,
+      "Yes": 1
+    },
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 0.8389863547758284,
+        "log_loss": 0.496024536462085
+      },
+      "RandomForest": {
+        "auc": 0.7755444165970481,
+        "log_loss": 0.686524180440706
+      }
+    },
+    "verdict": "PASS",
+    "reason": "auc_threshold_met",
+    "auc_cv": 0.8389863547758284,
+    "auc_test": 0.8599498746867168,
+    "recommendation": "utilisable",
+    "holdout_skipped": false
+  }
+}

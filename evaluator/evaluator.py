@@ -377,6 +377,8 @@ class Evaluator:
                 source="evaluator",
                 payload={
                     "pipeline_id": plan.pipeline_id,
+                    "target": result.get("target"),
+                    "target_classes": result.get("target_classes"),
                     "status": status.value,
                     "auc": auc,
                     "f1": f1,

@@ -173,6 +173,11 @@ class SklearnAdapter:
         self._cv_folds = cv_folds
         self._ctx: dict[str, Any] = {}
 
+    @property
+    def target_col(self) -> str:
+        """Configured target name, exposed for trace metadata only."""
+        return self._target_col
+
     # ── Public entry point ────────────────────────────────────────────────────
 
     def run_pipeline(
@@ -254,8 +259,15 @@ class SklearnAdapter:
         y_encoded = le.fit_transform(y.astype(str))  # cast to str first → safe for all dtypes
         if len(le.classes_) != 2:
             raise SklearnAdapterError(
-                f"Target must be binary, found {len(le.classes_)} unique values."
+                f"Target column '{self._target_col}' must be binary; found "
+                f"{len(le.classes_)} classes. Only binary classification is supported."
             )
+        # LabelEncoder assigns codes in sorted class order.  Persisting this
+        # mapping makes the positive class (the one encoded as 1) explicit.
+        target_classes = {
+            str(label): int(code)
+            for code, label in enumerate(le.classes_.tolist())
+        }
 
         # The hold-out is split before *any* feature preprocessing.  A small
         # test partition is statistically unhelpful and can make metrics
@@ -328,6 +340,7 @@ class SklearnAdapter:
         self._ctx["_holdout_reason"] = holdout_reason
         self._ctx["_train_indices"] = X_train.index.tolist()
         self._ctx["_test_indices"] = [] if X_test is None else X_test.index.tolist()
+        self._ctx["_target_classes"] = target_classes
 
     def _resolve_preprocessing_enrichments(self) -> tuple[list[tuple[str, Any]], bool]:
         """
@@ -484,6 +497,8 @@ class SklearnAdapter:
             y_true, y_pred_proba = [], []
 
         return {
+            "target": self._target_col,
+            "target_classes": self._ctx.get("_target_classes"),
             "y_true": y_true,
             "y_pred_proba": y_pred_proba,
             "best_model": best_name if cv_results else None,

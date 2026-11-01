@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -60,7 +61,27 @@ def _info(msg: str) -> None:
 
 # ── Wire-up ───────────────────────────────────────────────────────────────────
 
-def _build_components(data_path: Path, store_dir: Path):
+_DEFAULT_TARGET = "Churn"
+_LLM_KEY_ENV = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
+
+
+def _missing_llm_api_key(provider: str) -> str | None:
+    """Load an optional local .env only for an enabled LLM provider."""
+    key_name = _LLM_KEY_ENV.get(provider)
+    if key_name is None:
+        return f"unknown provider '{provider}'"
+    # python-dotenv is an existing project dependency. It stays off the
+    # deterministic path, alongside the provider SDK imports.
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    return None if os.environ.get(key_name) else key_name
+
+
+def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_TARGET):
     bus = EventBus()
     store = EventStore(path=store_dir / "events.jsonl")
     state = StateManager(path=store_dir / "state.json")
@@ -78,6 +99,10 @@ def _build_components(data_path: Path, store_dir: Path):
         "executor.job_failed",
         "evaluator.eval_done",
         "evaluator.test_eval_done",
+        "llm.call_attempted",
+        "llm.call_logged",
+        "llm.suggestions_rejected",
+        "llm.unavailable",
         "pipeline.concluded",
     ):
         bus.subscribe(event_type, _persist)
@@ -87,19 +112,45 @@ def _build_components(data_path: Path, store_dir: Path):
     executor  = Executor(
         bus=bus,
         data_path=data_path,
-        adapter=SklearnAdapter(target_col="Churn", cv_folds=5),
+        adapter=SklearnAdapter(target_col=target, cv_folds=5),
     )
     return bus, store, state, planner, evaluator, executor
 
 
 # ── Orchestrator ──────────────────────────────────────────────────────────────
 
-def run_pipeline(objective: str, data_path: Path, store_dir: Path) -> int:
+def run_pipeline(
+    objective: str,
+    data_path: Path,
+    store_dir: Path,
+    target: str = _DEFAULT_TARGET,
+    llm_provider: str = "off",
+    llm_client=None,
+) -> int:
     """
-    Full deterministic pipeline.
-    Returns 0 on success, 1 on any error.
+    Run the deterministic pipeline, optionally entering the existing correction
+    loop after a failed CV report.  ``llm_client`` is test-only dependency
+    injection; the CLI never exposes a simulation option.
     """
-    bus, store, state, planner, evaluator, executor = _build_components(data_path, store_dir)
+    if llm_provider != "off" and llm_client is None:
+        missing_key = _missing_llm_api_key(llm_provider)
+        if missing_key:
+            _err(
+                f"LLM provider '{llm_provider}' requires {missing_key}. "
+                "Set it in the environment or .env before running with --llm."
+            )
+            return 1
+
+    if llm_provider != "off":
+        _info(
+            f"LLM enabled: provider={llm_provider}; transmitted data is limited to "
+            "aggregate metrics, dataset shape, total missing values and the "
+            "authorised suggestion catalog (no CSV row values or column names)."
+        )
+
+    bus, store, state, planner, evaluator, executor = _build_components(
+        data_path, store_dir, target
+    )
     events_before = len(store.get_all())
 
     t_start = time.perf_counter()
@@ -147,6 +198,8 @@ def run_pipeline(objective: str, data_path: Path, store_dir: Path) -> int:
     # Persist final execution state
     state.set_pipeline_state(plan.pipeline_id, {
         "status": "completed",
+        "target": result.data.get("target"),
+        "target_classes": result.data.get("target_classes"),
         "best_model": result.data.get("best_model"),
         "models": {k: {"auc": v["auc"], "log_loss": v["log_loss"]} for k, v in models.items()},
     })
@@ -159,11 +212,55 @@ def run_pipeline(objective: str, data_path: Path, store_dir: Path) -> int:
     _ok(f"F1       : {report.f1:.4f}")
     _ok(f"Log-loss : {report.log_loss:.4f}")
 
-    final = _conclude_with_holdout(
-        bus=bus, evaluator=evaluator, executor=executor, state=state,
-        plan=plan, report=report, result_data=result.data, llm_calls=0,
-        applied=[], store_dir=store_dir, correction_attempted=False,
-    )
+    if llm_provider != "off" and report.status == EvalStatus.FAIL:
+        if llm_client is None:
+            # LLM imports stay wholly outside the deterministic path.
+            from llm.llm_client import LLMClient
+            from llm.response_validator import ResponseValidator
+
+            llm_client = LLMClient(
+                state=state, store=store, pipeline_id=plan.pipeline_id,
+                max_llm_calls=plan.constraints.max_llm_calls,
+                provider=llm_provider, bus=bus,
+            )
+        else:
+            # A simulated client is injected only by a function caller (tests),
+            # never by a command-line option.
+            if callable(llm_client):
+                llm_client = llm_client(
+                    state=state, store=store, pipeline_id=plan.pipeline_id,
+                    max_llm_calls=plan.constraints.max_llm_calls,
+                    provider=llm_provider, bus=bus,
+                )
+            _info("LLM client injected for this programmatic run.")
+
+        from llm.response_validator import ResponseValidator
+
+        catalog = json.loads(
+            (Path(__file__).parent / "llm" / "suggestion_catalog.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        outcome = run_correction_loop(
+            bus=bus, planner=planner, evaluator=evaluator, executor=executor,
+            llm_client=llm_client,
+            validator=ResponseValidator(
+                store=store, pipeline_id=plan.pipeline_id, bus=bus
+            ),
+            plan=plan, report=report, result_data=result.data, catalog=catalog,
+            profile=result.data.get("profile"), state=state, store_dir=store_dir,
+        )
+        final = outcome.final
+        result_data = outcome.result_data
+        summary_llm_calls = outcome.llm_calls
+    else:
+        final = _conclude_with_holdout(
+            bus=bus, evaluator=evaluator, executor=executor, state=state,
+            plan=plan, report=report, result_data=result.data, llm_calls=0,
+            applied=[], store_dir=store_dir, correction_attempted=False,
+        )
+        result_data = result.data
+        summary_llm_calls = 0
 
     # ── Summary ───────────────────────────────────────────────────────────────
     elapsed = time.perf_counter() - t_start
@@ -182,8 +279,8 @@ def run_pipeline(objective: str, data_path: Path, store_dir: Path) -> int:
     if final.verdict in ("PASS_WITH_RESERVE", "FAIL"):
         _info(f"Recommendation  : {final.recommendation}")
         _err(_final_warning(final))
-    _info(f"Best model      : {result.data.get('best_model')}")
-    _info(f"LLM calls       : 0   (cost: $0.00)")
+    _info(f"Best model      : {result_data.get('best_model')}")
+    _info(f"LLM calls       : {summary_llm_calls}")
     _info(f"Events persisted: {len(store.get_all()) - events_before}")
     _info(f"Elapsed         : {elapsed:.2f}s")
     print()
@@ -286,6 +383,8 @@ def _conclude_with_holdout(
 
     payload = {
         "pipeline_id": plan.pipeline_id, "verdict": final.verdict,
+        "target": result_data.get("target"),
+        "target_classes": result_data.get("target_classes"),
         # Kept for replay compatibility; new consumers must use ``verdict``.
         "business_status": final.verdict, "reason": final.reason,
         "auc_cv": final.auc_cv, "auc_test": final.auc_test,
@@ -299,6 +398,8 @@ def _conclude_with_holdout(
 
     card = {
         "pipeline_id": plan.pipeline_id, "verdict": final.verdict,
+        "target": result_data.get("target"),
+        "target_classes": result_data.get("target_classes"),
         "reason": final.reason, "recommendation": final.recommendation,
         "auc_cv": final.auc_cv, "auc_test": final.auc_test,
         "f1_test": holdout.get("f1_test"), "logloss_test": holdout.get("logloss_test"),
@@ -370,6 +471,8 @@ class CorrectionOutcome:
     applied: list[str]          # cumulative suggestions actually applied
     llm_calls: int             # LLM calls consumed by the loop
     iterations: int            # re-executions performed
+    final: FinalVerdict
+    result_data: dict
 
 
 def run_correction_loop(
@@ -533,7 +636,7 @@ def run_correction_loop(
     # éventuel llm.unavailable. La trace se termine ainsi sur une ISSUE métier
     # (PASS/FAIL), pas seulement sur la détection d'une panne. reason distingue le
     # repli sur coupure LLM des arrêts normaux de la boucle.
-    _conclude_with_holdout(
+    final = _conclude_with_holdout(
         bus=bus, evaluator=evaluator, executor=executor, state=state,
         plan=current_plan, report=current_report, result_data=final_result_data,
         llm_calls=llm_calls, applied=sorted(applied), store_dir=store_dir,
@@ -547,6 +650,8 @@ def run_correction_loop(
         applied=sorted(applied),
         llm_calls=llm_calls,
         iterations=iterations,
+        final=final,
+        result_data=final_result_data,
     )
 
 
@@ -602,15 +707,34 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="DIR",
         help="Directory for events.jsonl and state.json (default: current dir)",
     )
+    parser.add_argument(
+        "--target",
+        default=_DEFAULT_TARGET,
+        metavar="NAME",
+        help="Name of the binary target column (default: Churn)",
+    )
+    parser.add_argument(
+        "--llm",
+        choices=("off", "openai", "anthropic"),
+        default="off",
+        help=(
+            "Enable the bounded correction loop with this provider "
+            "(default: off; provider API key required)"
+        ),
+    )
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, *, llm_client=None) -> None:
+    """CLI entry point; ``llm_client`` exists solely for programmatic tests."""
     args = _parse_args(argv)
     code = run_pipeline(
         objective=args.objective,
         data_path=Path(args.data),
         store_dir=Path(args.store_dir),
+        target=args.target,
+        llm_provider=args.llm,
+        llm_client=llm_client,
     )
     sys.exit(code)
 

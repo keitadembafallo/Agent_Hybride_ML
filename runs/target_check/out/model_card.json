@@ -1,0 +1,24 @@
+{
+  "pipeline_id": "ace5ad42-ca10-40a3-ac79-4a6e5365522d",
+  "verdict": "PASS",
+  "target": "Fraude",
+  "target_classes": {
+    "No": 0,
+    "Yes": 1
+  },
+  "reason": "auc_threshold_met",
+  "recommendation": "utilisable",
+  "auc_cv": 1.0,
+  "auc_test": null,
+  "f1_test": null,
+  "logloss_test": null,
+  "train_size": 40,
+  "test_size": 0,
+  "holdout_skipped": true,
+  "best_model": "LogisticRegression",
+  "llm_calls": 0,
+  "suggestions_appliquees": [],
+  "drift_detected": null,
+  "seuil": 0.75,
+  "random_state": 42
+}

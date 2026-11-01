@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from bus.event_bus import Event
 from memory.event_store import EventStore
+
+if TYPE_CHECKING:
+    from bus.event_bus import EventBus
 
 _EVENT_REJECTED = "llm.suggestions_rejected"
 
@@ -21,9 +25,12 @@ class ResponseValidator:
     as a single 'llm.suggestions_rejected' event in the EventStore.
     """
 
-    def __init__(self, store: EventStore, pipeline_id: str) -> None:
+    def __init__(
+        self, store: EventStore, pipeline_id: str, bus: EventBus | None = None
+    ) -> None:
         self._store = store
         self._pipeline_id = pipeline_id
+        self._bus = bus
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -97,7 +104,7 @@ class ResponseValidator:
     # ── Logging ───────────────────────────────────────────────────────────────
 
     def _log_rejected(self, rejected: list[str]) -> None:
-        self._store.append(Event(
+        event = Event(
             type=_EVENT_REJECTED,
             source="response_validator",
             payload={
@@ -105,4 +112,8 @@ class ResponseValidator:
                 "rejected": rejected,
                 "reason": "not_in_catalog",
             },
-        ))
+        )
+        if self._bus is not None:
+            self._bus.publish(event)
+        else:
+            self._store.append(event)

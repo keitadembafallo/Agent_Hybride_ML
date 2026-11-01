@@ -1,0 +1,27 @@
+{
+  "ace5ad42-ca10-40a3-ac79-4a6e5365522d": {
+    "status": "completed",
+    "target": "Fraude",
+    "target_classes": {
+      "No": 0,
+      "Yes": 1
+    },
+    "best_model": "LogisticRegression",
+    "models": {
+      "LogisticRegression": {
+        "auc": 1.0,
+        "log_loss": 0.06939692028417421
+      },
+      "RandomForest": {
+        "auc": 1.0,
+        "log_loss": 2.2204460492503136e-16
+      }
+    },
+    "verdict": "PASS",
+    "reason": "auc_threshold_met",
+    "auc_cv": 1.0,
+    "auc_test": null,
+    "recommendation": "utilisable",
+    "holdout_skipped": true
+  }
+}

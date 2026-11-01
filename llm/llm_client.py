@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import os
+from typing import TYPE_CHECKING
 
 from bus.event_bus import Event
 from memory.event_store import EventStore
 from memory.state_manager import StateManager
 
+if TYPE_CHECKING:
+    from bus.event_bus import EventBus
+
 _EVENT_LLM_CALL = "llm.call_logged"
+_EVENT_LLM_ATTEMPTED = "llm.call_attempted"
 _OPENAI_MODEL = "gpt-4o"
 _ANTHROPIC_MODEL = "claude-sonnet-4-5"
 
@@ -41,11 +46,19 @@ class LLMClient:
         store: EventStore,
         pipeline_id: str,
         max_llm_calls: int,
+        provider: str = "openai",
+        bus: EventBus | None = None,
     ) -> None:
         self._state = state
         self._store = store
         self._pipeline_id = pipeline_id
         self._max_llm_calls = max_llm_calls
+        if provider not in _SUPPORTED_PROVIDERS:
+            raise UnsupportedProviderError(
+                f"Unknown provider '{provider}'. Supported: {sorted(_SUPPORTED_PROVIDERS)}"
+            )
+        self._provider = provider
+        self._bus = bus
         self._init_budget()
 
     # ── Budget ────────────────────────────────────────────────────────────────
@@ -67,7 +80,8 @@ class LLMClient:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
-    def call(self, prompt: str, max_tokens: int, provider: str = "openai") -> str:
+    def call(self, prompt: str, max_tokens: int, provider: str | None = None) -> str:
+        provider = provider or self._provider
         if self.remaining_calls() <= 0:
             raise BudgetExceededException(
                 f"LLM budget exhausted for pipeline '{self._pipeline_id}': "
@@ -79,6 +93,21 @@ class LLMClient:
                 f"Unknown provider '{provider}'. "
                 f"Supported: {sorted(_SUPPORTED_PROVIDERS)}"
             )
+
+        # The attempted call is recorded in Memory *before* a provider SDK can
+        # process or transmit the prompt.  The completed-call event below keeps
+        # the response, token and cost data used by replay and validation.
+        if self._bus is not None:
+            self._emit(Event(
+                type=_EVENT_LLM_ATTEMPTED,
+                source="llm",
+                payload={
+                    "pipeline_id": self._pipeline_id,
+                    "provider": provider,
+                    "prompt": prompt,
+                    "max_tokens": max_tokens,
+                },
+            ))
 
         if provider == "openai":
             text, in_tok, out_tok = self._call_openai(prompt, max_tokens)
@@ -133,7 +162,7 @@ class LLMClient:
         cost = round(
             input_tokens * rates["input"] + output_tokens * rates["output"], 6
         )
-        self._store.append(Event(
+        self._emit(Event(
             type=_EVENT_LLM_CALL,
             source="llm",
             payload={
@@ -146,3 +175,10 @@ class LLMClient:
                 "estimated_cost_usd": cost,
             },
         ))
+
+    def _emit(self, event: Event) -> None:
+        """Route production events through the EventBus; retain legacy test use."""
+        if self._bus is not None:
+            self._bus.publish(event)
+        else:
+            self._store.append(event)

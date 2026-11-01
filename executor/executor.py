@@ -40,11 +40,19 @@ class Executor:
         self._data_path = Path(data_path)
         self._adapter = adapter or SklearnAdapter()
 
+    @property
+    def target_col(self) -> str | None:
+        """Configured target name, when the selected adapter exposes one."""
+        return getattr(self._adapter, "target_col", None)
+
     def run(self, plan: Plan) -> Result:
         self._bus.publish(Event(
             type=_EVENT_JOB_STARTED,
             source="executor",
-            payload={"pipeline_id": plan.pipeline_id},
+            payload={
+                "pipeline_id": plan.pipeline_id,
+                "target": self.target_col,
+            },
         ))
 
         try:
@@ -55,6 +63,8 @@ class Executor:
                 source="executor",
                 payload={
                     "pipeline_id": plan.pipeline_id,
+                    "target": raw.get("target", self.target_col),
+                    "target_classes": raw.get("target_classes"),
                     "best_model": raw.get("best_model"),
                     "models": {
                         name: {"auc": m["auc"], "log_loss": m["log_loss"]}
@@ -73,6 +83,8 @@ class Executor:
                 source="executor",
                 payload={
                     "pipeline_id": plan.pipeline_id,
+                    "target": self.target_col,
+                    "target_classes": None,
                     "step": getattr(exc, "step_id", None),
                     "action": getattr(exc, "step_action", None),
                     "error": error_msg,
