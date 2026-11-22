@@ -92,6 +92,9 @@ def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_T
 
     for event_type in (
         "planner.plan_created",
+        "planner.llm_call_requested",
+        "planner.llm_suggestions_validated",
+        "planner.suggestion_applied",
         "evaluator.validation_passed",
         "evaluator.validation_failed",
         "executor.job_started",

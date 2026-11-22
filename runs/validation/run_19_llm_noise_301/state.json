@@ -1,18 +1,18 @@
 {
-  "6899d808-45ea-4ab7-924d-4c99b6e5689c": {
+  "8003df54-c014-4469-819e-2960784bafc0": {
     "llm_calls_made": 1,
     "status": "completed",
     "best_model": "LogisticRegression",
     "models": {
       "LogisticRegression": {
         "auc": 0.5066714107809999,
-        "log_loss": 0.7000827129753375
+        "log_loss": 0.7000827129753374
       }
     },
     "eval_status": "FAIL",
     "auc": 0.5066714107809999,
     "f1": 0.4377358490566038,
-    "log_loss": 0.7000827129753375,
+    "log_loss": 0.7000827129753374,
     "threshold": 0.75,
     "verdict": "FAIL",
     "reason": "correction_loop_exhausted",

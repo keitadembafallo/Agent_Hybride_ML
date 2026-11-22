@@ -223,73 +223,84 @@ class TestUnknownProvider:
 # ── Event logging ─────────────────────────────────────────────────────────────
 
 class TestEventLogging:
-    def test_call_writes_exactly_one_event(self, client, store, openai_mock):
+    @staticmethod
+    def _logged(store):
+        events = [event for event in store.get_all() if event.type == "llm.call_logged"]
+        assert len(events) == 1
+        return events[0]
+
+    def test_call_persists_attempt_before_completed_event(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert len(store.get_all()) == 1
+        events = store.get_all()
+        assert [event.type for event in events] == ["llm.call_attempted", "llm.call_logged"]
+        assert events[0].payload["prompt"] == "hi"
 
     def test_event_type(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert store.get_all()[0].type == "llm.call_logged"
+        assert self._logged(store).type == "llm.call_logged"
 
     def test_event_source(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert store.get_all()[0].source == "llm"
+        assert self._logged(store).source == "llm"
 
     def test_payload_pipeline_id(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert store.get_all()[0].payload["pipeline_id"] == "pipe-t"
+        assert self._logged(store).payload["pipeline_id"] == "pipe-t"
 
     def test_payload_provider(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert store.get_all()[0].payload["provider"] == "openai"
+        assert self._logged(store).payload["provider"] == "openai"
 
     def test_payload_prompt(self, client, store, openai_mock):
         client.call("my question", 20)
-        assert store.get_all()[0].payload["prompt"] == "my question"
+        assert self._logged(store).payload["prompt"] == "my question"
 
     def test_payload_response(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert store.get_all()[0].payload["response"] == "openai ok"
+        assert self._logged(store).payload["response"] == "openai ok"
 
     def test_payload_input_tokens(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert store.get_all()[0].payload["input_tokens"] == 12
+        assert self._logged(store).payload["input_tokens"] == 12
 
     def test_payload_output_tokens(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert store.get_all()[0].payload["output_tokens"] == 6
+        assert self._logged(store).payload["output_tokens"] == 6
 
     def test_payload_estimated_cost_present(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert "estimated_cost_usd" in store.get_all()[0].payload
+        assert "estimated_cost_usd" in self._logged(store).payload
 
     def test_payload_cost_is_positive(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert store.get_all()[0].payload["estimated_cost_usd"] > 0.0
+        assert self._logged(store).payload["estimated_cost_usd"] > 0.0
 
     def test_payload_cost_is_float(self, client, store, openai_mock):
         client.call("hi", 20)
-        assert isinstance(store.get_all()[0].payload["estimated_cost_usd"], float)
+        assert isinstance(self._logged(store).payload["estimated_cost_usd"], float)
 
     def test_openai_cost_calculation(self, client, store, openai_mock):
         # 12 input @ $5/M + 6 output @ $15/M = (60 + 90) / 1_000_000
         client.call("hi", 20)
         expected = round(12 * 5e-6 + 6 * 15e-6, 6)
-        assert store.get_all()[0].payload["estimated_cost_usd"] == pytest.approx(expected)
+        assert self._logged(store).payload["estimated_cost_usd"] == pytest.approx(expected)
 
     def test_anthropic_cost_calculation(self, client, store, anthropic_mock):
         # 8 input @ $3/M + 4 output @ $15/M
         client.call("hi", 20, provider="anthropic")
         expected = round(8 * 3e-6 + 4 * 15e-6, 6)
-        assert store.get_all()[0].payload["estimated_cost_usd"] == pytest.approx(expected)
+        assert self._logged(store).payload["estimated_cost_usd"] == pytest.approx(expected)
 
     def test_anthropic_event_logged(self, client, store, anthropic_mock):
         client.call("hi", 20, provider="anthropic")
         events = store.get_all()
-        assert len(events) == 1
-        assert events[0].payload["provider"] == "anthropic"
+        assert len(events) == 2
+        assert self._logged(store).payload["provider"] == "anthropic"
 
     def test_multiple_calls_write_multiple_events(self, client, store, openai_mock):
         client.call("first", 10)
         client.call("second", 10)
-        assert len(store.get_all()) == 2
+        events = store.get_all()
+        assert len(events) == 4
+        assert [event.type for event in events].count("llm.call_attempted") == 2
+        assert [event.type for event in events].count("llm.call_logged") == 2

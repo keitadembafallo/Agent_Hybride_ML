@@ -97,17 +97,16 @@ class LLMClient:
         # The attempted call is recorded in Memory *before* a provider SDK can
         # process or transmit the prompt.  The completed-call event below keeps
         # the response, token and cost data used by replay and validation.
-        if self._bus is not None:
-            self._emit(Event(
-                type=_EVENT_LLM_ATTEMPTED,
-                source="llm",
-                payload={
-                    "pipeline_id": self._pipeline_id,
-                    "provider": provider,
-                    "prompt": prompt,
-                    "max_tokens": max_tokens,
-                },
-            ))
+        self._emit(Event(
+            type=_EVENT_LLM_ATTEMPTED,
+            source="llm",
+            payload={
+                "pipeline_id": self._pipeline_id,
+                "provider": provider,
+                "prompt": prompt,
+                "max_tokens": max_tokens,
+            },
+        ))
 
         if provider == "openai":
             text, in_tok, out_tok = self._call_openai(prompt, max_tokens)

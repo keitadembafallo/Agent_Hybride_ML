@@ -241,8 +241,12 @@ developpement/
   (`claude-sonnet-4-5`), imports **paresseux** (le chemin déterministe ne charge
   jamais les SDK). **Budget par pipeline** lu/écrit dans le StateManager
   (`remaining_calls`, `_consume_one`) → `BudgetExceededException` si épuisé.
-  Chaque appel est loggé (`llm.call_logged`) avec tokens + **coût estimé**
-  (table de prix input/output par provider).
+  Avec `--llm`, la clé du provider est lue depuis l'environnement ou `.env`
+  avant tout calcul; une absence arrête le CLI sans émettre d'événement. Chaque
+  tentative est d'abord tracée (`llm.call_attempted`), puis sa réponse réussie
+  est tracée (`llm.call_logged`) avec tokens + **coût estimé**. Le prompt ne
+  transporte que les métriques agrégées, la forme du jeu, le total de valeurs
+  manquantes et le catalogue : jamais de valeur de ligne CSV ni de nom de colonne.
 - **`ResponseValidator`** : parse la réponse JSON (`["a","b"]` ou
   `{"suggestions":[...]}`), **filtre contre le catalogue blanc**. Tout ce qui
   n'est pas exactement dans le catalogue (mauvaise casse, typo à une lettre,
@@ -418,7 +422,7 @@ Copy-Item .env.example .env
 # éditer .env : OPENAI_API_KEY=... et/ou ANTHROPIC_API_KEY=...
 ```
 
-### 6.2 Lancer un pipeline (chemin déterministe)
+### 6.2 Lancer un pipeline (déterministe ou hybride borné)
 
 ```powershell
 wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd /mnt/c/Users/DELL/Documents/STAGE/Projet_IGNIS/developpement && /home/ubuntu/environnements/ignis/.venv-linux/bin/python main.py \"pipeline classification CSV\" --data chemin/vers/data.csv --target Fraude"
@@ -427,7 +431,11 @@ wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd /mnt/c/Users/DELL/Documents/STAGE/
 - `--target NAME` désigne la colonne cible binaire ; son défaut est `Churn`.
   Les noms contenant espaces ou accents sont acceptés.
 - Options : `--data PATH` (défaut `data.csv`), `--store-dir DIR` (où écrire
-  `events.jsonl` / `state.json`, défaut dossier courant) et `--target NAME`.
+  `events.jsonl` / `state.json`, défaut dossier courant), `--target NAME` et
+  `--llm {off,openai,anthropic}` (défaut `off`). Avec un provider, le CLI vérifie
+  sa clé avant de planifier, annonce les seules données agrégées transmises, puis
+  emploie `run_correction_loop` si la CV échoue. Sans clé, il retourne `1` sans
+  lire le CSV ni émettre d'événement de pipeline.
 - Si la cible est absente, le message cite son nom et la liste des colonnes
   disponibles. Si elle n'a pas exactement deux classes, le message indique le
   nombre trouvé et le support binaire exclusif. Ces deux cas retournent `1`.
@@ -550,9 +558,10 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
    ces bibliothèques sont installées, sinon le repli est
    `HistGradientBoostingClassifier`. Le résultat dépend donc des dépendances
    disponibles, tout en restant sans crash.
-7. **Chemin CLI et boucle LLM** : le CLI suit le chemin déterministe ; la boucle
-   LLM est atteinte par `run_correction_loop` dans le banc et l'Acte 2, pas par
-   une option CLI. FLAML n'est pas sélectionnable depuis le CLI.
+7. **Providers CLI limités** : la boucle LLM est activable depuis le CLI par
+   `--llm openai` ou `--llm anthropic`, avec budget du plan et validation stricte;
+   `--llm off` conserve le chemin déterministe. FLAML n'est pas sélectionnable
+   depuis le CLI.
 8. **Matching Planner permissif** : `classification` ou `csv` suffisent à
    sélectionner le template tabulaire. Ce matching par mots-clés ne comprend pas
    le domaine métier.
@@ -583,6 +592,7 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 | `evaluator.test_eval_done` | evaluator | mesure unique après la dernière CV et la boucle : `pipeline_id`, `auc_cv`, `auc_test`, `f1_test`, `logloss_test`, `train_size`, `test_size`, `holdout_skipped`, `holdout_reason`, `gap`. Cet événement ne porte pas actuellement `target`. |
 | `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension) |
 | `planner.llm_call_requested` | planner | intention d'appel LLM (avant budget) |
+| `llm.call_attempted` | llm | tentative persistée avant que le SDK fournisseur traite le prompt (`provider`, prompt, plafond de tokens) |
 | `llm.call_logged` | llm | appel effectué (tokens, coût estimé, prompt, réponse) |
 | `llm.suggestions_rejected` | response_validator | suggestions hors catalogue rejetées |
 | `planner.llm_suggestions_validated` | planner | suggestions retenues |

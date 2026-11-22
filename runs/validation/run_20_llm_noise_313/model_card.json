@@ -1,12 +1,17 @@
 {
-  "pipeline_id": "2807445a-291f-4f9b-9a00-486e340479cc",
+  "pipeline_id": "34077941-6747-4819-886b-9c2d9fa1c32b",
   "verdict": "FAIL",
+  "target": "Churn",
+  "target_classes": {
+    "No": 0,
+    "Yes": 1
+  },
   "reason": "correction_loop_exhausted",
   "recommendation": "non_exploitable",
   "auc_cv": 0.4957548008534851,
   "auc_test": 0.48149259703881553,
   "f1_test": 0.44324324324324327,
-  "logloss_test": 0.7007962874394249,
+  "logloss_test": 0.7007962874394251,
   "train_size": 600,
   "test_size": 200,
   "holdout_skipped": false,

@@ -1,6 +1,11 @@
 {
-  "pipeline_id": "6899d808-45ea-4ab7-924d-4c99b6e5689c",
+  "pipeline_id": "8003df54-c014-4469-819e-2960784bafc0",
   "verdict": "FAIL",
+  "target": "Churn",
+  "target_classes": {
+    "No": 0,
+    "Yes": 1
+  },
   "reason": "correction_loop_exhausted",
   "recommendation": "non_exploitable",
   "auc_cv": 0.5066714107809999,

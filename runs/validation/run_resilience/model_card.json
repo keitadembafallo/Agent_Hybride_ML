@@ -1,6 +1,11 @@
 {
-  "pipeline_id": "a89dbfec-fc41-45ba-8837-955ed8d52650",
+  "pipeline_id": "c96dc5c5-4cb3-4f0f-8818-dc0815eff8d2",
   "verdict": "FAIL",
+  "target": "Churn",
+  "target_classes": {
+    "No": 0,
+    "Yes": 1
+  },
   "reason": "llm_unavailable_fallback",
   "recommendation": "non_exploitable",
   "auc_cv": 0.4935666666666667,

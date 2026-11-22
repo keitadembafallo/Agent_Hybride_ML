@@ -1,16 +1,21 @@
 {
-  "pipeline_id": "ff019641-5327-47f1-bd02-b63a7249f603",
+  "pipeline_id": "5552f84c-0d3b-4b53-8539-0159ccfe1034",
   "verdict": "PASS",
+  "target": "Churn",
+  "target_classes": {
+    "No": 0,
+    "Yes": 1
+  },
   "reason": "auc_threshold_met",
   "recommendation": "utilisable",
-  "auc_cv": 0.9749166666666667,
-  "auc_test": 0.98285,
-  "f1_test": 0.9393939393939394,
-  "logloss_test": 0.20886828642246613,
+  "auc_cv": 0.9773999999999999,
+  "auc_test": 0.9812000000000001,
+  "f1_test": 0.9246231155778895,
+  "logloss_test": 0.2143135666847229,
   "train_size": 600,
   "test_size": 200,
   "holdout_skipped": false,
-  "best_model": "HistGradientBoosting",
+  "best_model": "XGBoost",
   "llm_calls": 1,
   "suggestions_appliquees": [
     "xgboost_model"
