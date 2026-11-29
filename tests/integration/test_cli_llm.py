@@ -180,6 +180,51 @@ def test_cli_noise_exhausts_budget_and_fails(tmp_path, act2_components):
     assert len(factory.clients[0].prompts) <= 2
 
 
+def test_cli_llm_budget_never_exceeds_plan_cap(tmp_path, act2_components):
+    """The loop stops at plan.constraints.max_llm_calls, even if the LLM keeps answering."""
+    data = tmp_path / "noise_budget.csv"
+    store_dir = tmp_path / "budget-run"
+    rng = np.random.default_rng(7)
+    frame = pd.DataFrame(rng.normal(size=(320, 8)), columns=[f"x{i}" for i in range(8)])
+    frame["Churn"] = rng.integers(0, 2, size=len(frame))
+    frame.to_csv(data, index=False)
+    factory = _ScriptedFactory([
+        json.dumps(["xgboost_model"]),
+        json.dumps(["polynomial_features_degree_2"]),
+        json.dumps(["binning_continuous_features"]),
+        json.dumps(["log_transform_skewed_features"]),
+    ])
+
+    assert _run_cli([
+        OBJECTIVE, "--data", str(data), "--store-dir", str(store_dir), "--llm", "openai",
+    ], factory) == 1
+
+    events = _events(store_dir)
+    plan_event = next(e for e in events if e["type"] == "planner.plan_created")
+    cap = plan_event["payload"]["constraints"]["max_llm_calls"]
+    assert len(factory.clients) == 1
+    prompts = factory.clients[0].prompts
+    assert cap == 2
+    assert len(prompts) == cap
+    assert sum(e["type"] == "llm.call_attempted" for e in events) == cap
+    assert sum(e["type"] == "llm.call_logged" for e in events) == cap
+    card = json.loads((store_dir / "model_card.json").read_text(encoding="utf-8"))
+    assert card["llm_calls"] == cap
+    assert card["reason"] == "correction_loop_exhausted"
+
+
+def test_missing_key_check_reads_environment(monkeypatch):
+    """The real key check reads os.environ; it must name the missing variable."""
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert ignis_main._missing_llm_api_key("openai") == "OPENAI_API_KEY"
+    assert ignis_main._missing_llm_api_key("anthropic") == "ANTHROPIC_API_KEY"
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-never-used")
+    assert ignis_main._missing_llm_api_key("openai") is None
+    assert ignis_main._missing_llm_api_key("unknown") == "unknown provider 'unknown'"
+
+
 def test_cli_llm_outage_falls_back_without_crashing(tmp_path, act2_components):
     data = tmp_path / "outage.csv"
     store_dir = tmp_path / "outage-run"

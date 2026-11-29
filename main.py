@@ -722,7 +722,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="off",
         help=(
             "Enable the bounded correction loop with this provider "
-            "(default: off; provider API key required)"
+            "(default: off; provider API key required; only aggregate "
+            "metrics, dataset shape, total missing values and the "
+            "suggestion catalog are sent — never CSV rows or column names)"
         ),
     )
     return parser.parse_args(argv)

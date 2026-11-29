@@ -48,8 +48,9 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **1er novembre 2026** : **575 réussites** avec
-  `pytest --ignore=tests/campaign -q`; `pytest tests/campaign -q` conserve
+- Vérification la plus récente, le **29 novembre 2026** : **582 réussites** avec
+  `pytest --ignore=tests/campaign -q` (dont 7 dans
+  `tests/integration/test_cli_llm.py`) ; `pytest tests/campaign -q` conserve
   **9 échecs connus**, tous dans `tests/campaign/test_campaign_weaknesses.py`.
   Ce ne sont pas des erreurs d'installation.
 - Faiblesses identifiées : réponse LLM non JSON (W1), accès concurrent/corruption
@@ -105,7 +106,7 @@ atteindre la qualité cible.
 - **Aucun framework d'agent externe** (pas de LangChain, CrewAI, etc.) — tout
   l'orchestrateur est écrit à la main.
 
-`requirements.txt` :
+`requirements.txt` (contenu réel du dépôt) :
 ```
 scikit-learn
 pandas
@@ -113,7 +114,16 @@ optuna
 pytest
 python-dotenv
 streamlit
+xgboost
+lightgbm
+openml
+flaml
 ```
+
+Les deux boosters sont **optionnels à l'exécution** : leur absence déclenche le
+repli `HistGradientBoostingClassifier` documenté en §8. `openml` et `flaml`
+servent au benchmark OpenML et à l'adaptateur FLAML (que le CLI ne sélectionne
+pas).
 
 ---
 
@@ -134,14 +144,17 @@ developpement/
 │   └── templates/
 │       └── tabular_classification_v1.yaml   # LE template (défaut-deny hors périmètre)
 ├── evaluator/
-│   └── evaluator.py        # Validation de plan + métriques (AUC/F1/log-loss) + détection de dérive (PSI)
+│   ├── evaluator.py        # Validation de plan + métriques (AUC/F1/log-loss) + détection de dérive (PSI)
+│   └── code_guard.py       # Politique statique AST (allowlist) pour le code généré par LLM — n'exécute rien
 ├── executor/
 │   ├── executor.py         # Dispatch du plan → adaptateur, publie job_started/completed/failed
 │   └── adapters/
-│       └── sklearn_adapter.py   # Exécution concrète sklearn (impute, encode, train, CV)
+│       ├── sklearn_adapter.py   # Exécution concrète sklearn (impute, encode, train, CV)
+│       └── flaml_adapter.py     # Variante FLAML (hérite de sklearn) — non sélectionnée par le CLI
 ├── llm/
 │   ├── llm_client.py       # Client agnostique OpenAI/Anthropic, budget par pipeline, coût loggé
 │   ├── response_validator.py    # Valide les suggestions LLM contre le catalogue, rejette le reste
+│   ├── codegen_fallback.py # Proposition de code → code_guard → exécution restreinte (démo, non câblée au CLI)
 │   └── suggestion_catalog.json  # Catalogue blanc des transformations autorisées
 ├── memory/
 │   ├── event_store.py      # Trace append-only (events.jsonl)
@@ -153,7 +166,9 @@ developpement/
 ├── scripts/
 │   ├── run_validation.py   # Banc de validation finale : 20 runs + métriques → results.json
 │   ├── inject_incident.py  # Injecte une panne (colonne cible absente) pour tester le replay
-│   └── inject_drift.py     # Injecte une dérive de données pour tester la détection PSI
+│   ├── inject_drift.py     # Injecte une dérive de données pour tester la détection PSI
+│   ├── run_openml_benchmark.py   # Benchmark OpenML (sklearn ou FLAML) → runs/benchmark/
+│   └── demo_codegen_fallback.py  # Démonstration du fallback code-gen (mocké)
 ├── tests/                  # suites unit / integration / security + campagne séparée
 └── runs/                   # Traces produites (act1, act2, drift, incident, validation…)
 ```
@@ -164,8 +179,11 @@ developpement/
   timestamp UTC automatiques.
 - `EventBus.subscribe(type, callback)` / `publish(event)` — pub/sub in-memory
   synchrone. Chaque abonné d'un type reçoit l'événement.
-- L'orchestrateur abonne l'`EventStore.append` à chaque type d'événement métier
-  → **toute décision qui traverse le bus est persistée**.
+- L'orchestrateur abonne l'`EventStore.append` à une liste **explicite de 16 types**
+  d'événements métier (`main.py`, `_build_components`) → les décisions qui
+  traversent le bus **sur ces types** sont persistées. Les événements de dérive
+  (`evaluator.drift_detected` / `drift_halt`) et de code-gen (`llm.codegen_*`) **ne
+  figurent pas** dans cette liste : ils sont émis mais non persistés par le CLI.
 
 ### 3.2 Planner (`planner/planner.py`)
 
@@ -351,12 +369,12 @@ s'il se termine **de bout en bout sans défaillance technique** (`job_failed` /
 | Métrique | Cible | Mesuré | Verdict |
 |---|---|---|---|
 | Taux de réussite sans intervention humaine | ≥ 95 % | **100 %** (20/20) | ✅ |
-| Latence de planification P99 (objectif → plan validé) | < 1 s | **10.72 ms** | ✅ |
-| Latence E2E déterministe P99 (hors LLM) | < 10 s | **1.963 s** (16 runs) | ✅ |
-| Latence E2E déterministe max | < 10 s | **2.100 s** | ✅ |
+| Latence de planification P99 (objectif → plan validé) | < 1 s | **60.84 ms** | ✅ |
+| Latence E2E déterministe P99 (hors LLM) | < 10 s | **2.024 s** (16 runs) | ✅ |
+| Latence E2E déterministe max | < 10 s | **2.039 s** | ✅ |
 | Taux de rejet des suggestions non conformes | 100 % | **100 %** (10/10) | ✅ |
 | Résilience à la coupure LLM | Oui (binaire) | **Oui** (`llm.unavailable` émis, pas de crash) | ✅ |
-| Diagnostic d'incident via replay | < 5 min | **cause restituée en clair instantanément** (replay 0.61 ms) | ✅ |
+| Diagnostic d'incident via replay | < 5 min | **cause restituée en clair instantanément** (replay 30.53 ms) | ✅ |
 
 **Estimation (non mesurée en réel)** :
 
@@ -369,12 +387,13 @@ s'il se termine **de bout en bout sans défaillance technique** (`job_failed` /
 > le point d'extension prévu quand une clé API sera fournie. **Il n'est pas
 > comptabilisé comme une métrique mesurée.**
 
-Les mesures sont celles du `results.json` présent dans le dépôt : 20 runs sur
-l'environnement WSL documenté en §0. Le P99 E2E est proche du maximum observé
-(1.963 s contre 2.100 s), ce qui est cohérent avec un échantillon de 16 runs.
-Une P99 sur 20 runs ne constitue pas une latence unique et stable : des relances
-précédentes, dans le même environnement, ont donné 47 à 96 ms pour la
-planification et 1.7 à 2.7 s pour l'E2E.
+Les mesures sont celles de `runs/validation/results.json`
+(`generated_at: 2026-11-01`), 20 runs sur l'environnement WSL documenté en §0. Le
+P99 E2E est proche du maximum observé (2.024 s contre 2.039 s), ce qui est cohérent
+avec un échantillon de 16 runs. Une P99 sur 20 runs ne constitue pas une latence
+unique et stable : des relances précédentes, dans le même environnement, ont donné
+47 à 96 ms pour la planification et 1.7 à 2.7 s pour l'E2E. Les valeurs de cette
+table sont donc **celles de l'artefact**, à ne pas présenter comme des constantes.
 
 ### 5.2 Répartition des 20 runs
 
@@ -482,10 +501,11 @@ rejetées), dérive, timeline complète.
 
 ## 7. Comment tester
 
-Vérification la plus récente : **575 tests passent hors `tests/campaign`**.
-La campagne contient **9 échecs connus documentés** ; elle est séparée de la
-suite nominale. Les répertoires restent `tests/unit/`, `tests/integration/` et
-`tests/security/`.
+État mesuré le 2026-11-29 en WSL2 : **582 tests passent hors `tests/campaign`**.
+La campagne contient **12 tests**, dont **9 échecs attendus** tant que les
+correctifs W1–W6 ne sont pas appliqués (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
+séparée de la suite nominale. Les répertoires restent `tests/unit/`,
+`tests/integration/` et `tests/security/`.
 
 ```powershell
 # Toute la suite
@@ -515,11 +535,11 @@ Répartition indicative :
 | `integration/test_hybrid_mode.py` | 38 | boucle de correction complète |
 | `unit/test_replay.py` | 37 | reconstruction de trace |
 | `unit/test_executor.py` | 36 | dispatch, job_failed |
-| `unit/test_planner.py` | 28 | matching, défaut-deny |
+| `unit/test_planner.py` | 27 | matching, défaut-deny |
 | `unit/test_template_loader.py` | 24 | chargement YAML |
 | `unit/test_memory.py` | 21 | EventStore / StateManager |
 | `integration/test_full_pipeline.py` | 20 | E2E déterministe |
-| `integration/test_correction_loop.py` | 15 | conditions d'arrêt |
+| `integration/test_correction_loop.py` | 16 | conditions d'arrêt |
 | `unit/test_psi.py` / `test_drift_detection.py` | 14 / 12 | dérive |
 | `unit/test_event_bus.py` | 13 | pub/sub |
 | `integration/test_drift_incident.py` / `test_incident_replay.py` | 9 / 9 | scénarios |
@@ -527,30 +547,43 @@ Répartition indicative :
 | `integration/test_resilience.py` | 6 | coupure LLM |
 | `integration/test_adversarial.py` | 5 | injections E2E |
 | `unit/test_sklearn_adapter_enrichments.py` | 11 | idempotence enrichissements |
-| `unit/test_holdout_verdict.py` | 15 | split, hold-out, verdict, avertissement et code de sortie |
+| `unit/test_holdout_verdict.py` | 8 | split, hold-out, verdict, avertissement et code de sortie |
 | `integration/test_configurable_target.py` | 9 | `--target`, mapping, erreurs et adaptateur FLAML |
+| `unit/test_codegen_fallback.py` | 11 | fallback code-gen borné (`code_guard`) |
+| `unit/test_flaml_adapter.py` | 6 | adaptateur FLAML (non sélectionné par le CLI) |
+| `integration/test_cli_llm.py` | 7 | activation LLM via le CLI (clients simulés) |
 
-Ce tableau est indicatif et **non exhaustif**. Le comptage de ces deux fichiers
-provient de `pytest --collect-only -q` (24 tests collectés ensemble).
+Ce tableau est indicatif. Les nombres indiqués sont des **occurrences de
+`def test_`** relevées par lecture du code, et non des tests collectés (la
+paramétrisation peut augmenter le total). Total relevé : **525 occurrences** sur
+28 fichiers (341 unit, 133 integration, 38 security, 12 campagne). Cette
+répartition est **à confirmer** par `pytest --collect-only -q` en WSL2.
 
 ---
 
 ## 8. Limites connues & perspectives (assumées, tracées)
 
-Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`), pas
-découverts en séance. Aucun n'est bloquant pour le prototype.
+Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Les points
+**W1–W6** issus de la campagne de tests restent **ouverts** (voir
+`docs/RAPPORT_TESTS.md` §8) ; ils sont détaillés dans `LIMITATIONS.md` §1 et §7.
 
-1. **`planner.enhance` masque toute exception** (`except Exception: return plan`).
-   Dégradation gracieuse trop large : ne distingue pas panne réseau ↔ bug interne.
-   *Atténué* à la frontière de la boucle par `_OutageAwareLLM` (classification de
-   l'exception). *Perspective* : resserrer le `except` du cœur ou émettre
-   `llm.enhance_error`.
+1. **`planner.enhance` : `except` étroit, validation hors `try`.** Le
+   `try / except Exception` n'entoure que `llm_client.call` ; la validation de la
+   réponse est **hors** du `try`. Conséquence : (a) un `except` indifférencié
+   masque la différence panne réseau ↔ bug interne autour de l'appel ; (b) une
+   réponse LLM non JSON lève `InvalidLLMResponseException` **hors** de `enhance`
+   et **crashe** la boucle (point **W1**). *Atténué* à la frontière de la boucle
+   par `_OutageAwareLLM`, mais uniquement pour les coupures réseau.
+   *Perspective* : englober la validation dans le `try` (ou traiter l'exception
+   comme « rien de neuf ») et émettre `llm.enhance_error`.
 2. **Coût LLM = estimation (mock)**, jamais mesuré en réel (pas de clé API).
    Étiqueté sans ambiguïté ; `real_cost_usd: null` = point d'extension.
 3. **Dérive : PSI seulement, KS non implémenté** (point d'extension commenté,
    aucune fabrication).
 4. **Dérive démontrée par injection**, pas encore câblée automatiquement dans le
    flux nominal de `run_pipeline` (extension directe, sans changement d'archi).
+   Les événements `evaluator.drift_detected` / `drift_halt` **ne sont pas abonnés**
+   dans `main.py` : le CLI ne les persiste pas.
 5. **Périmètre : un seul template** (`tabular_classification_v1`). Tout objectif
    hors périmètre est **rejeté proprement** (défaut-deny voulu). Étendre =
    ajouter des templates, sans toucher au moteur.
@@ -561,7 +594,17 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 7. **Providers CLI limités** : la boucle LLM est activable depuis le CLI par
    `--llm openai` ou `--llm anthropic`, avec budget du plan et validation stricte;
    `--llm off` conserve le chemin déterministe. FLAML n'est pas sélectionnable
-   depuis le CLI.
+   depuis le CLI. **Les SDK `openai` / `anthropic` ne sont pas des dépendances du
+   projet** (`requirements.txt`) et ne sont pas installés dans l'environnement WSL
+   documenté en §0. Un run réel avec clé exigerait donc de les installer : sans
+   eux, l'import paresseux échoue **dans** `planner.enhance`, l'erreur y est
+   absorbée, l'appel est **consommé** (compteur et `llm.call_attempted`) mais
+   aucune réponse n'est tracée (`llm.call_logged` absent) et la boucle conclut
+   `correction_loop_exhausted` sans crash. Vérifié le 2026-11-29 :
+   `importlib.util.find_spec` renvoie `openai=False`, `anthropic=False` ; un
+   client simulé levant `ModuleNotFoundError` (aucune clé, aucun réseau) donne
+   `llm_calls=1`, `llm.call_attempted` sans `llm.call_logged`,
+   `reason=correction_loop_exhausted` et code de sortie `1`, sans crash.
 8. **Matching Planner permissif** : `classification` ou `csv` suffisent à
    sélectionner le template tabulaire. Ce matching par mots-clés ne comprend pas
    le domaine métier.
@@ -590,7 +633,7 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 | `executor.job_failed` | executor | échec : `pipeline_id`, `target`, `target_classes: null`, `step`, `action`, `error` |
 | `evaluator.eval_done` | evaluator | CV : `pipeline_id`, `target`, `target_classes`, `status`, `auc`, `f1`, `log_loss`, `threshold` |
 | `evaluator.test_eval_done` | evaluator | mesure unique après la dernière CV et la boucle : `pipeline_id`, `auc_cv`, `auc_test`, `f1_test`, `logloss_test`, `train_size`, `test_size`, `holdout_skipped`, `holdout_reason`, `gap`. Cet événement ne porte pas actuellement `target`. |
-| `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension) |
+| `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension). **Non abonnés** dans `main.py` : le CLI ne les persiste pas (seuls les scripts les écrivent). |
 | `planner.llm_call_requested` | planner | intention d'appel LLM (avant budget) |
 | `llm.call_attempted` | llm | tentative persistée avant que le SDK fournisseur traite le prompt (`provider`, prompt, plafond de tokens) |
 | `llm.call_logged` | llm | appel effectué (tokens, coût estimé, prompt, réponse) |
@@ -598,6 +641,10 @@ découverts en séance. Aucun n'est bloquant pour le prototype.
 | `planner.llm_suggestions_validated` | planner | suggestions retenues |
 | `planner.suggestion_applied` | planner | correction appliquée + effet (auc_before→after) |
 | `llm.unavailable` | llm | coupure réseau/API détectée (repli déterministe) |
+| `llm.codegen_proposed` | llm (`codegen_fallback`) | proposition de code reçue (longueur, contexte) — démo non câblée au CLI |
+| `llm.codegen_rejected` | llm (`codegen_fallback`) | code refusé par la politique statique de `code_guard` (violations listées) |
+| `llm.codegen_error` | llm (`codegen_fallback`) | code accepté mais en échec à l'exécution (namespace restreint) |
+| `llm.codegen_applied` | llm (`codegen_fallback`) | code accepté et exécuté, feature valide produite |
 | `pipeline.concluded` | orchestrator | clôture : `pipeline_id`, `verdict`, `business_status` (compatibilité replay), `target`, `target_classes`, `reason`, `auc_cv`, `auc_test`, `recommendation`, `llm_calls`, `holdout_skipped`, `holdout_reason`, `best_model`, `gap` |
 
 `target_classes` est le mapping sérialisable `{classe: 0 ou 1}` fourni par
