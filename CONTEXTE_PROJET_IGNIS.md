@@ -48,8 +48,8 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **29 novembre 2026** : **582 réussites** avec
-  `pytest --ignore=tests/campaign -q` (dont 7 dans
+- Vérification la plus récente, le **29 novembre 2026** : **586 réussites** avec
+  `pytest --ignore=tests/campaign -q` (dont 11 dans
   `tests/integration/test_cli_llm.py`) ; `pytest tests/campaign -q` conserve
   **9 échecs connus**, tous dans `tests/campaign/test_campaign_weaknesses.py`.
   Ce ne sont pas des erreurs d'installation.
@@ -452,8 +452,9 @@ wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd /mnt/c/Users/DELL/Documents/STAGE/
 - Options : `--data PATH` (défaut `data.csv`), `--store-dir DIR` (où écrire
   `events.jsonl` / `state.json`, défaut dossier courant), `--target NAME` et
   `--llm {off,openai,anthropic}` (défaut `off`). Avec un provider, le CLI vérifie
-  sa clé avant de planifier, annonce les seules données agrégées transmises, puis
-  emploie `run_correction_loop` si la CV échoue. Sans clé, il retourne `1` sans
+  sa clé **et la présence du SDK** (`importlib.util.find_spec`, sans import) avant
+  de planifier, annonce les seules données agrégées transmises, puis emploie
+  `run_correction_loop` si la CV échoue. Sans clé ou sans SDK, il retourne `1` sans
   lire le CSV ni émettre d'événement de pipeline.
 - Si la cible est absente, le message cite son nom et la liste des colonnes
   disponibles. Si elle n'a pas exactement deux classes, le message indique le
@@ -501,7 +502,7 @@ rejetées), dérive, timeline complète.
 
 ## 7. Comment tester
 
-État mesuré le 2026-11-29 en WSL2 : **582 tests passent hors `tests/campaign`**.
+État mesuré le 2026-11-29 en WSL2 : **586 tests passent hors `tests/campaign`**.
 La campagne contient **12 tests**, dont **9 échecs attendus** tant que les
 correctifs W1–W6 ne sont pas appliqués (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -551,7 +552,7 @@ Répartition indicative :
 | `integration/test_configurable_target.py` | 9 | `--target`, mapping, erreurs et adaptateur FLAML |
 | `unit/test_codegen_fallback.py` | 11 | fallback code-gen borné (`code_guard`) |
 | `unit/test_flaml_adapter.py` | 6 | adaptateur FLAML (non sélectionné par le CLI) |
-| `integration/test_cli_llm.py` | 7 | activation LLM via le CLI (clients simulés) |
+| `integration/test_cli_llm.py` | 11 | activation LLM via le CLI (clients simulés) |
 
 Ce tableau est indicatif. Les nombres indiqués sont des **occurrences de
 `def test_`** relevées par lecture du code, et non des tests collectés (la
@@ -596,15 +597,15 @@ Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Les poin
    `--llm off` conserve le chemin déterministe. FLAML n'est pas sélectionnable
    depuis le CLI. **Les SDK `openai` / `anthropic` ne sont pas des dépendances du
    projet** (`requirements.txt`) et ne sont pas installés dans l'environnement WSL
-   documenté en §0. Un run réel avec clé exigerait donc de les installer : sans
-   eux, l'import paresseux échoue **dans** `planner.enhance`, l'erreur y est
-   absorbée, l'appel est **consommé** (compteur et `llm.call_attempted`) mais
-   aucune réponse n'est tracée (`llm.call_logged` absent) et la boucle conclut
-   `correction_loop_exhausted` sans crash. Vérifié le 2026-11-29 :
-   `importlib.util.find_spec` renvoie `openai=False`, `anthropic=False` ; un
-   client simulé levant `ModuleNotFoundError` (aucune clé, aucun réseau) donne
-   `llm_calls=1`, `llm.call_attempted` sans `llm.call_logged`,
-   `reason=correction_loop_exhausted` et code de sortie `1`, sans crash.
+   documenté en §0. Depuis le 2026-11-29, le CLI **détecte leur absence avant tout
+   calcul** : juste après le contrôle de la clé, `importlib.util.find_spec` est
+   appelé (sans importer le SDK) ; s'il est absent, le CLI affiche le nom du SDK et
+   la commande `pip install <sdk>`, puis retourne `1` sans lire le CSV, sans
+   émettre d'événement et sans créer de dossier de trace. Un client injecté (tests)
+   court-circuite ce contrôle comme celui de la clé. Le cas résiduel — SDK installé
+   mais import/appel en échec — reste absorbé par `planner.enhance` : l'appel est
+   consommé (`llm.call_attempted`, pas de `llm.call_logged`) et la boucle conclut
+   `correction_loop_exhausted` sans crash.
 8. **Matching Planner permissif** : `classification` ou `csv` suffisent à
    sélectionner le template tabulaire. Ce matching par mots-clés ne comprend pas
    le domaine métier.

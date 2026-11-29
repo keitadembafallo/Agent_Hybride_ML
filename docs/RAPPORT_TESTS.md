@@ -13,7 +13,7 @@
 > sous-chaîne et `evaluate_result` n'a aucune garde d'entrée (cf. section 8).
 > Les tests de `tests/campaign/` assertent le comportement **corrigé** : ils sont
 > donc **en échec tant que W1–W6 restent ouverts**. Les comptages de la suite
-> nominale (**582 hors campagne**, mesurés le 2026-11-29 en WSL2) sont à jour ;
+> nominale (**586 hors campagne**, mesurés le 2026-11-29 en WSL2) sont à jour ;
 > le chiffre de 541 tests / 100 % qui figurait ici n'était pas étayé.
 
 ---

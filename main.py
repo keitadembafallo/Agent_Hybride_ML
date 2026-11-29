@@ -11,6 +11,7 @@ Zero LLM calls in the deterministic path.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
@@ -66,6 +67,10 @@ _LLM_KEY_ENV = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
 }
+_LLM_SDK_PACKAGE = {
+    "openai": "openai",
+    "anthropic": "anthropic",
+}
 
 
 def _missing_llm_api_key(provider: str) -> str | None:
@@ -79,6 +84,18 @@ def _missing_llm_api_key(provider: str) -> str | None:
 
     load_dotenv()
     return None if os.environ.get(key_name) else key_name
+
+
+def _missing_llm_sdk(provider: str) -> str | None:
+    """Return the provider SDK package name when it is not installed.
+
+    ``importlib.util.find_spec`` locates the module without importing it, so the
+    deterministic path and the pre-flight check never load a provider SDK.
+    """
+    package = _LLM_SDK_PACKAGE.get(provider)
+    if package is None:
+        return None
+    return None if importlib.util.find_spec(package) is not None else package
 
 
 def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_TARGET):
@@ -141,6 +158,13 @@ def run_pipeline(
             _err(
                 f"LLM provider '{llm_provider}' requires {missing_key}. "
                 "Set it in the environment or .env before running with --llm."
+            )
+            return 1
+        missing_sdk = _missing_llm_sdk(llm_provider)
+        if missing_sdk:
+            _err(
+                f"LLM provider '{llm_provider}' requires the '{missing_sdk}' SDK, "
+                f"which is not installed. Install it with: pip install {missing_sdk}"
             )
             return 1
 
@@ -722,9 +746,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="off",
         help=(
             "Enable the bounded correction loop with this provider "
-            "(default: off; provider API key required; only aggregate "
-            "metrics, dataset shape, total missing values and the "
-            "suggestion catalog are sent — never CSV rows or column names)"
+            "(default: off; the provider API key and SDK are required — "
+            "install the SDK with 'pip install openai' or 'pip install anthropic'; "
+            "only aggregate metrics, dataset shape, total missing values and "
+            "the suggestion catalog are sent — never CSV rows or column names)"
         ),
     )
     return parser.parse_args(argv)

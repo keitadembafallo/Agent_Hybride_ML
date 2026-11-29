@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import builtins
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -223,6 +224,100 @@ def test_missing_key_check_reads_environment(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-never-used")
     assert ignis_main._missing_llm_api_key("openai") is None
     assert ignis_main._missing_llm_api_key("unknown") == "unknown provider 'unknown'"
+
+
+def _patch_find_spec(monkeypatch, *, present: set[str], calls: list[str]) -> None:
+    """Simulate installed provider SDKs without importing them."""
+    real_find_spec = importlib.util.find_spec
+
+    def fake(name, *args, **kwargs):
+        calls.append(name)
+        if name in present:
+            return object()
+        if name in {"openai", "anthropic"}:
+            return None
+        return real_find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(ignis_main.importlib.util, "find_spec", fake)
+
+
+@pytest.mark.parametrize(
+    ("provider", "sdk", "key_env"),
+    [
+        ("openai", "openai", "OPENAI_API_KEY"),
+        ("anthropic", "anthropic", "ANTHROPIC_API_KEY"),
+    ],
+)
+def test_llm_missing_sdk_stops_before_pipeline(
+    provider, sdk, key_env, monkeypatch, tmp_path, capsys
+):
+    """A fake key is present but the provider SDK is not installed."""
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv(key_env, "dummy-key-never-used")
+    calls: list[str] = []
+    _patch_find_spec(monkeypatch, present=set(), calls=calls)
+    store_dir = tmp_path / "missing-sdk"
+
+    assert _run_cli([
+        OBJECTIVE, "--data", str(tmp_path / "never-read.csv"),
+        "--store-dir", str(store_dir), "--llm", provider,
+    ]) == 1
+
+    err = capsys.readouterr().err
+    assert sdk in err
+    assert f"pip install {sdk}" in err
+    assert not store_dir.exists()
+    assert sdk in calls
+
+
+def test_llm_present_sdk_passes_preflight(tmp_path, act2_components, monkeypatch):
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key-never-used")
+    calls: list[str] = []
+    _patch_find_spec(monkeypatch, present={"openai"}, calls=calls)
+
+    assert ignis_main._missing_llm_sdk("openai") is None
+    assert ignis_main._missing_llm_sdk("anthropic") == "anthropic"
+
+    # The real CLI path (no injection) passes the pre-flight and runs normally.
+    linear = tmp_path / "linear.csv"
+    linear_store = tmp_path / "sdk-present-cli"
+    _write_linear(linear)
+    assert _run_cli([
+        OBJECTIVE, "--data", str(linear), "--store-dir", str(linear_store), "--llm", "openai",
+    ]) == 0
+    assert "openai" in calls
+
+    # An injected client bypasses the pre-flight, exactly like the key check, so
+    # the flow reaches the simulated client without importing any SDK.
+    calls.clear()
+    data = tmp_path / "circles.csv"
+    store_dir = tmp_path / "sdk-present"
+    _write_circles(data)
+    factory = _ScriptedFactory([json.dumps(["not_in_catalog", "xgboost_model"])])
+
+    assert _run_cli([
+        OBJECTIVE, "--data", str(data), "--store-dir", str(store_dir), "--llm", "openai",
+    ], factory) == 0
+    assert len(factory.clients[0].prompts) == 1
+    assert "openai" not in calls
+
+
+def test_llm_off_never_checks_provider_sdk(tmp_path, monkeypatch):
+    real_find_spec = importlib.util.find_spec
+
+    def guard(name, *args, **kwargs):
+        if name in {"openai", "anthropic"}:
+            raise AssertionError("find_spec must not be called with --llm off")
+        return real_find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(ignis_main.importlib.util, "find_spec", guard)
+    data = tmp_path / "data.csv"
+    _write_linear(data)
+
+    assert _run_cli([
+        OBJECTIVE, "--data", str(data), "--store-dir", str(tmp_path / "off"),
+    ]) == 0
 
 
 def test_cli_llm_outage_falls_back_without_crashing(tmp_path, act2_components):

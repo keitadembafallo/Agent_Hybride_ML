@@ -29,8 +29,8 @@ tests/     → unit/ et integration/
 
 ## État des tests (mesuré le 2026-11-29 en WSL2)
 
-- Suite nominale : **582 réussites** mesurées hors `tests/campaign`
-  (`pytest --ignore=tests/campaign -q`), dont 7 dans
+- Suite nominale : **586 réussites** mesurées hors `tests/campaign`
+  (`pytest --ignore=tests/campaign -q`), dont 11 dans
   `tests/integration/test_cli_llm.py`.
 - Campagne `tests/campaign` : **12 tests**, dont **9 échecs attendus** tant que
   les correctifs W1–W6 ne sont pas appliqués (mesuré : 9 échecs, 3 réussites).
