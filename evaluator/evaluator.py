@@ -358,6 +358,21 @@ class Evaluator:
         y_true = result["y_true"]
         y_pred_proba = result["y_pred_proba"]
 
+        # Garde-fous d'entrée AVANT sklearn : messages explicites plutôt que
+        # des ValueError internes à scikit-learn.
+        if len(y_true) != len(y_pred_proba):
+            raise ValueError(
+                "evaluate_result: y_true et y_pred_proba ont des longueurs "
+                f"différentes ({len(y_true)} vs {len(y_pred_proba)})."
+            )
+        labels = set(y_true)
+        if len(labels) < 2:
+            raise ValueError(
+                "evaluate_result: y_true ne contient qu'une seule classe "
+                f"({sorted(labels) if labels else 'aucune'}) ; la cible doit "
+                "être binaire."
+            )
+
         auc, f1, ll = _compute_metrics(y_true, y_pred_proba)
         threshold = plan.constraints.min_auc_threshold
         status = EvalStatus.PASS if auc >= threshold else EvalStatus.FAIL

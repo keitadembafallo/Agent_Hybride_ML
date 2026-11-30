@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
 from bus.event_bus import Event
 
 _DEFAULT_PATH = Path("events.jsonl")
+_logger = logging.getLogger(__name__)
 
 
 def _event_to_dict(event: Event) -> dict:
@@ -44,10 +46,19 @@ class EventStore:
             return []
         events = []
         with self._path.open("r", encoding="utf-8") as f:
-            for line in f:
+            for lineno, line in enumerate(f, start=1):
                 line = line.strip()
-                if line:
+                if not line:
+                    continue
+                try:
                     events.append(_dict_to_event(json.loads(line)))
+                except (ValueError, KeyError, TypeError) as exc:
+                    # Ligne corrompue : on l'ignore et on la signale, sans
+                    # jamais réécrire le fichier (trace append-only).
+                    _logger.warning(
+                        "EventStore: ligne %d illisible ignorée dans %s (%s)",
+                        lineno, self._path, exc,
+                    )
         return events
 
     def replay(self, pipeline_id: str) -> list[Event]:

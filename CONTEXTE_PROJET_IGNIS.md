@@ -51,13 +51,13 @@
 - Vérification la plus récente, le **30 novembre 2026** : **586 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 11 dans
   `tests/integration/test_cli_llm.py`) ; `pytest tests/campaign -q` conserve
-  **6 échecs connus**, tous dans `tests/campaign/test_campaign_weaknesses.py`.
-  Ce ne sont pas des erreurs d'installation.
-- Faiblesses identifiées et **encore ouvertes** : accès concurrent/corruption
-  de `StateManager` (W2/W4), lignes JSON invalides d'`EventStore` (W3) et
-  validation des entrées ML (classe cible unique et longueurs incohérentes, W6).
-  **W1** (réponse LLM non JSON) et **W5** (classification des pannes LLM) sont
-  corrigés et vérifiés par exécution le 2026-11-30 (voir §8).
+  **1 échec connu** (W2, concurrence), tous les autres tests de
+  `tests/campaign/test_campaign_weaknesses.py` passent. Ce n'est pas une erreur
+  d'installation.
+- Faiblesse identifiée et **encore ouverte** : accès concurrent de
+  `StateManager` (W2). Les corruptions de Memory (W3/W4) et la validation des
+  entrées ML (W6) sont corrigées, comme **W1** (réponse LLM non JSON) et **W5**
+  (classification des pannes LLM), vérifiés par exécution le 2026-11-30 (voir §8).
 - Avant toute correction : inspecter les tests et le code concerné ; expliquer
   brièvement le changement ; appliquer le correctif minimal ; exécuter d'abord
   les tests ciblés, puis la suite complète ; signaler toute régression. Ne jamais
@@ -504,9 +504,9 @@ rejetées), dérive, timeline complète.
 ## 7. Comment tester
 
 État mesuré le 2026-11-30 en WSL2 : **586 tests passent hors `tests/campaign`**.
-La campagne contient **12 tests**, dont **6 échecs attendus** tant que les
-correctifs W2, W3, W4 et W6 ne sont pas appliqués (voir `docs/RAPPORT_TESTS.md`
-§8) ; elle est séparée de la suite nominale. W1 et W5 sont corrigés. Les répertoires restent `tests/unit/`,
+La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
+W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
+séparée de la suite nominale. Les répertoires restent `tests/unit/`,
 `tests/integration/` et `tests/security/`.
 
 ```powershell
@@ -566,9 +566,10 @@ répartition est **à confirmer** par `pytest --collect-only -q` en WSL2.
 ## 8. Limites connues & perspectives (assumées, tracées)
 
 Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Parmi les
-points **W1–W6** issus de la campagne, **W1 et W5 sont corrigés** (vérifiés par
-exécution le 2026-11-30) ; **W2, W3, W4 et W6 restent ouverts** (voir
-`docs/RAPPORT_TESTS.md` §8), détaillés dans `LIMITATIONS.md` §7.
+points **W1–W6** issus de la campagne, **W1, W3, W4, W5 et W6 sont corrigés**
+(vérifiés par exécution le 2026-11-30) ; **W2 (concurrence de `StateManager`)
+reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.md`
+§7.
 
 1. **W1/W5 corrigés — erreurs LLM et réponses invalides.** `planner.enhance`
    englobe désormais la validation dans un `try` qui attrape
@@ -627,9 +628,10 @@ exécution le 2026-11-30) ; **W2, W3, W4 et W6 restent ouverts** (voir
 11. **Réserve démontrée sur données fabriquées** : `PASS_WITH_RESERVE` est
     couvert par `runs/holdout_reserve_check`, avec CV à 1.0 et AUC test à 0.0 ;
     ce n'est pas une démonstration sur données réelles.
-12. **Campagne de faiblesses** : `tests/campaign` contient **6 échecs connus**
-    (W2, W3, W4, W6) et 6 réussites ; W1 et W5 sont corrigés. Les points restants
-    ne sont pas résolus par le présent prototype.
+12. **Campagne de faiblesses** : `tests/campaign` contient **1 échec connu**
+    (W2, concurrence de `StateManager`) et 11 réussites ; W1, W3, W4, W5 et W6
+    sont corrigés. La concurrence de `StateManager` n'est pas résolue par le
+    présent prototype.
 
 ---
 

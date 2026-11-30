@@ -37,15 +37,15 @@ réseau (W5). Preuve pré-correctif : `pytest tests/campaign -q` sur `HEAD` →
   `llm.unavailable`. Une vraie coupure émet toujours `llm.unavailable` et
   conclut par `llm_unavailable_fallback`.
 
-**Preuve mesurée (2026-11-30, WSL2).** `pytest tests/campaign -q` →
-**6 réussites, 6 échecs** (W2/W3/W4/W6) ; les 3 tests W1/W5 passent.
-`pytest --ignore=tests/campaign -q` → **586 réussites, 0 échec**. Trois runs
-réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose non JSON,
-coupure réseau, `TypeError` interne).
+**Preuve mesurée (2026-11-30, WSL2).** Après les correctifs W3/W4/W6 (voir §7),
+`pytest tests/campaign -q` → **11 réussites, 1 échec** (W2 seul) ; les 3 tests
+W1/W5 passent. `pytest --ignore=tests/campaign -q` → **586 réussites, 0 échec**.
+Trois runs réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose
+non JSON, coupure réseau, `TypeError` interne).
 
-**Reste ouvert.** W2, W3, W4 et W6 (§7). La distinction panne réseau ↔ bug
-interne est désormais observable dans la trace, mais la robustesse concurrente
-et la tolérance à la corruption de la Memory ne sont pas traitées ici.
+**Reste ouvert.** W2 seul (§7) : la robustesse concurrente de `StateManager`.
+La tolérance à la corruption de la Memory (W3/W4) est traitée ; la distinction
+panne réseau ↔ bug interne est observable dans la trace.
 
 ## 2. Coût LLM = estimation (mock), jamais mesuré en conditions réelles
 
@@ -105,24 +105,37 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 `runs/benchmark/openml_results_boosted.json`. Cela répond à la faiblesse
 « aucune validation publique » du rapport comparatif.
 
-## 7. Limites identifiées par la campagne de tests, **restant ouvertes**
+## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
 
-Ces points sont documentés dans `docs/RAPPORT_TESTS.md` et **restent ouverts** au
-2026-11-30 (statut mesuré par exécution). **W1 et W5 sont corrigés** (voir §1) ;
-ils ne figurent donc plus dans ce tableau. Les points ci-dessous ne figuraient
-pas dans les sections 1 à 6 ci-dessus.
+**Statut mesuré le 2026-11-30 (WSL2).** `pytest tests/campaign -q` →
+**11 réussites, 1 échec** (W2). La suite nominale donne **586 réussites,
+0 échec**. W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
+
+### 7.1 W3/W4/W6 — corrigés le 2026-11-30
+
+| # | Limite historique | Correctif appliqué |
+|---|---|---|
+| **W3** | `EventStore.get_all` faisait `json.loads` sans garde : une ligne corrompue rendait **toute** la trace illisible. | Chaque ligne est parsée dans un `try/except (ValueError, KeyError, TypeError)` ; la ligne fautive est **ignorée** et journalisée (`logging.warning`, numéro de ligne + fichier). Le fichier n'est **jamais** réécrit (trace append-only). `EventStore.replay`, `memory/replay.py` et le dashboard héritent de cette tolérance. |
+| **W4** | `StateManager._load` faisait `json.load` sans garde : un `state.json` tronqué cassait toute lecture d'état, donc le budget LLM. | `_load` renvoie un état vide et journalise l'incident. Sur le **chemin d'écriture** uniquement, le fichier corrompu est **copié** vers `state.json.corrupt` avant réécriture (jamais détruit). Une corruption ultérieure prend le premier suffixe libre (`state.json.corrupt.1`, `.2`, …) : la première sauvegarde n'est jamais écrasée. La lecture reste pure (aucun renommage), ce qui ne complique pas le futur verrou de W2. |
+| **W6** | `evaluate_result` passait `y_true`/`y_pred_proba` directement à sklearn : messages internes en anglais sur cible mono-classe ou longueurs incohérentes. | Deux gardes **avant** l'appel sklearn : longueurs différentes → `ValueError` explicite ; moins de deux classes dans `y_true` → `ValueError` explicite (messages en français). Le comportement pour des entrées valides est inchangé. |
+
+**Preuves.** Campagne : 11 réussites / 1 échec. Démonstrations exécutées :
+`get_all` renvoie `["1", "3"]` sur une trace dont la ligne 2 est tronquée, sans
+réécrire le fichier ; `get_pipeline_state` renvoie `None` sur un `state.json`
+tronqué, puis `set_pipeline_state` réussit et crée `state.json.corrupt` (puis
+`.corrupt.1` à la corruption suivante) ; `evaluate_result` lève
+`ValueError: ... une seule classe ...` et `ValueError: ... longueurs
+différentes ...`. `replay_pipeline` et `dashboard.load_events` lisent la trace
+corrompue sans exception (2 événements sur 3).
+
+### 7.2 W2 — encore ouvert
 
 | # | Limite | Impact | État |
 |---|---|---|---|
 | **W2** | `StateManager` : read-modify-write non atomique, `_save` en `open("w")` (truncate), aucun verrou | Mises à jour perdues sous concurrence ; **budget LLM non garanti** (plafond d'appels) ; objectif « ~30 pipelines en parallèle » non tenu | Non corrigé |
-| **W3** | `EventStore.get_all` : `json.loads` sans garde | Une ligne corrompue rend **toute** la trace illisible ; `main.run_pipeline` lit `get_all()` au démarrage → crash avant planification | Non corrigé |
-| **W4** | `StateManager._load` : `json.load` sans garde | Un `state.json` tronqué casse toute lecture d'état, donc le budget LLM | Non corrigé |
-| **W6** | `evaluate_result` : aucune garde d'entrée | `ValueError` sklearn brute sur cible mono-classe ou longueurs incohérentes ; méthode publique non défensive | Non corrigé |
 
-**W5** (classification par sous-chaîne du nom de classe) est **corrigé** depuis
-le 2026-11-30 : voir §1. **W1** (réponse LLM non JSON) l'est également.
+Le test W2 échoue désormais sur la **perte de mises à jour** (`len(data) == 1`
+au lieu de 30), plus sur une exception de décodage : les correctifs W3/W4 ne
+masquent pas le défaut, ils le laissent apparaître tel qu'il est. Un verrou
+autour de `_load` + `_save` reste la correction attendue.
 
-**Incohérence à noter.** `memory/replay.py` (chargement par répertoire) et
-`dashboard/app.py` **tolèrent** déjà une ligne illisible (`try/except → continue`),
-alors que `EventStore.get_all` ne le fait pas. La robustesse existe donc à la
-périphérie mais pas dans l'API Memory cœur.
