@@ -110,6 +110,7 @@ def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_T
     for event_type in (
         "planner.plan_created",
         "planner.llm_call_requested",
+        "planner.llm_enhance_error",
         "planner.llm_suggestions_validated",
         "planner.suggestion_applied",
         "evaluator.validation_passed",
@@ -123,6 +124,7 @@ def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_T
         "llm.call_logged",
         "llm.suggestions_rejected",
         "llm.unavailable",
+        "llm.internal_error",
         "pipeline.concluded",
     ):
         bus.subscribe(event_type, _persist)
@@ -318,6 +320,7 @@ def run_pipeline(
 # ── Résilience LLM (coupure réseau) ───────────────────────────────────────────
 
 _EVENT_LLM_UNAVAILABLE = "llm.unavailable"
+_EVENT_LLM_INTERNAL_ERROR = "llm.internal_error"
 _EVENT_PIPELINE_CONCLUDED = "pipeline.concluded"
 MIN_USABLE_AUC = 0.6
 
@@ -389,7 +392,17 @@ def _conclude_with_holdout(
     correction_attempted: bool = False,
 ) -> FinalVerdict:
     """Measure the untouched test set once, persist its trace and close the run."""
-    holdout = executor.evaluate_holdout()
+    # A minimal executor supplied by an orchestrator caller may not expose the
+    # optional hold-out hook; in that case the verdict rests on CV alone instead
+    # of crashing the conclusion.
+    evaluate_holdout = getattr(executor, "evaluate_holdout", None)
+    if evaluate_holdout is None:
+        holdout = {
+            "holdout_skipped": True,
+            "holdout_reason": "executor does not expose hold-out evaluation",
+        }
+    else:
+        holdout = evaluate_holdout()
     test_event = evaluator.publish_holdout_evaluation(holdout, report)
     final = _final_verdict(
         report, holdout, llm_outage=llm_outage,
@@ -444,22 +457,34 @@ def _conclude_with_holdout(
     return final
 
 
+_LLM_OUTAGE_MODULES = frozenset({"openai", "anthropic", "httpx", "httpcore"})
+_LLM_OUTAGE_CLASSES = frozenset({
+    # Provider SDK errors (openai / anthropic)
+    "APIConnectionError", "APITimeoutError", "APIError", "APIStatusError",
+    "RateLimitError", "InternalServerError", "ServiceUnavailableError",
+    "OverloadedError",
+    # HTTP client errors (httpx / httpcore)
+    "ConnectError", "ConnectTimeout", "ReadTimeout", "WriteTimeout",
+    "PoolTimeout", "TimeoutException", "RemoteProtocolError",
+})
+
+
 def _is_llm_outage(exc: Exception) -> bool:
     """True si l'exception traduit une indisponibilité réseau/API du LLM.
 
-    Couvre les erreurs réseau standard (ConnectionError/TimeoutError/OSError) et,
-    par leur nom de classe, les erreurs de connexion des SDK fournisseurs
-    (openai.APIConnectionError, anthropic.APIConnectionError, etc.) sans imposer
-    leur import. Toute autre exception est laissée remonter (on ne masque pas un
-    vrai bug de logique en le faisant passer pour une coupure).
+    Classification par TYPE, jamais par sous-chaîne du nom de classe : un bug
+    interne dont le nom contient « Connection » ou « Timeout » n'est pas une
+    coupure. Les erreurs réseau standard (ConnectionError/TimeoutError) sont
+    reconnues par ``isinstance`` ; les exceptions des SDK fournisseurs et de
+    leurs clients HTTP le sont par (module, nom de classe) exacts, sans importer
+    ces SDK.
     """
-    if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
+    if isinstance(exc, (ConnectionError, TimeoutError)):
         return True
-    name = type(exc).__name__
-    return any(
-        marker in name
-        for marker in ("Connection", "Timeout", "Unavailable", "APIError")
-    )
+    module = (type(exc).__module__ or "").split(".")[0]
+    if module not in _LLM_OUTAGE_MODULES:
+        return False
+    return type(exc).__name__ in _LLM_OUTAGE_CLASSES
 
 
 class _OutageAwareLLM:
@@ -470,12 +495,14 @@ class _OutageAwareLLM:
     courant en cas d'erreur LLM. Cet adaptateur — couche orchestration — mémorise
     la dernière coupure pour que ``run_correction_loop`` puisse en émettre une
     trace (``llm.unavailable``) et conclure proprement en mode déterministe.
-    Toute exception non réseau est re-levée telle quelle.
+    Une exception non réseau est mémorisée séparément comme erreur interne :
+    elle n'est jamais déguisée en panne LLM.
     """
 
     def __init__(self, inner) -> None:
         self._inner = inner
         self.outage: Exception | None = None
+        self.internal_error: Exception | None = None
 
     def remaining_calls(self) -> int:
         return self._inner.remaining_calls()
@@ -486,6 +513,8 @@ class _OutageAwareLLM:
         except Exception as exc:
             if _is_llm_outage(exc):
                 self.outage = exc
+            else:
+                self.internal_error = exc
             raise
 
 
@@ -599,6 +628,30 @@ def run_correction_loop(
             _info(
                 f"LLM indisponible ({type(llm_client.outage).__name__}) — repli "
                 "déterministe, aucune correction tentée."
+            )
+            break
+
+        # A non-network exception raised by the LLM call (TypeError, KeyError,
+        # SDK bug...) is NOT an outage: it is traced as a distinct internal
+        # error and the loop stops cleanly instead of silently pretending the
+        # LLM had "nothing new". No call is counted: the budget is only
+        # decremented after a successful provider response.
+        internal_error = getattr(llm_client, "internal_error", None)
+        if internal_error is not None:
+            bus.publish(Event(
+                type=_EVENT_LLM_INTERNAL_ERROR,
+                source="llm",
+                payload={
+                    "pipeline_id": current_plan.pipeline_id,
+                    "error": f"{type(internal_error).__name__}: {internal_error}",
+                    "stage": "enhance",
+                    "fallback": "deterministic",
+                },
+            ))
+            _err(
+                f"Internal error during LLM call "
+                f"({type(internal_error).__name__}: {internal_error}) — "
+                "no correction applied."
             )
             break
         llm_calls += 1

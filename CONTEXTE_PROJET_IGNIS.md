@@ -48,15 +48,16 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **29 novembre 2026** : **586 réussites** avec
+- Vérification la plus récente, le **30 novembre 2026** : **586 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 11 dans
   `tests/integration/test_cli_llm.py`) ; `pytest tests/campaign -q` conserve
-  **9 échecs connus**, tous dans `tests/campaign/test_campaign_weaknesses.py`.
+  **6 échecs connus**, tous dans `tests/campaign/test_campaign_weaknesses.py`.
   Ce ne sont pas des erreurs d'installation.
-- Faiblesses identifiées : réponse LLM non JSON (W1), accès concurrent/corruption
-  de `StateManager` (W2/W4), lignes JSON invalides d'`EventStore` (W3),
-  classification trop large des pannes LLM dans `_is_llm_outage` (W5) et
+- Faiblesses identifiées et **encore ouvertes** : accès concurrent/corruption
+  de `StateManager` (W2/W4), lignes JSON invalides d'`EventStore` (W3) et
   validation des entrées ML (classe cible unique et longueurs incohérentes, W6).
+  **W1** (réponse LLM non JSON) et **W5** (classification des pannes LLM) sont
+  corrigés et vérifiés par exécution le 2026-11-30 (voir §8).
 - Avant toute correction : inspecter les tests et le code concerné ; expliquer
   brièvement le changement ; appliquer le correctif minimal ; exécuter d'abord
   les tests ciblés, puis la suite complète ; signaler toute régression. Ne jamais
@@ -502,10 +503,10 @@ rejetées), dérive, timeline complète.
 
 ## 7. Comment tester
 
-État mesuré le 2026-11-29 en WSL2 : **586 tests passent hors `tests/campaign`**.
-La campagne contient **12 tests**, dont **9 échecs attendus** tant que les
-correctifs W1–W6 ne sont pas appliqués (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
-séparée de la suite nominale. Les répertoires restent `tests/unit/`,
+État mesuré le 2026-11-30 en WSL2 : **586 tests passent hors `tests/campaign`**.
+La campagne contient **12 tests**, dont **6 échecs attendus** tant que les
+correctifs W2, W3, W4 et W6 ne sont pas appliqués (voir `docs/RAPPORT_TESTS.md`
+§8) ; elle est séparée de la suite nominale. W1 et W5 sont corrigés. Les répertoires restent `tests/unit/`,
 `tests/integration/` et `tests/security/`.
 
 ```powershell
@@ -564,19 +565,26 @@ répartition est **à confirmer** par `pytest --collect-only -q` en WSL2.
 
 ## 8. Limites connues & perspectives (assumées, tracées)
 
-Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Les points
-**W1–W6** issus de la campagne de tests restent **ouverts** (voir
-`docs/RAPPORT_TESTS.md` §8) ; ils sont détaillés dans `LIMITATIONS.md` §1 et §7.
+Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Parmi les
+points **W1–W6** issus de la campagne, **W1 et W5 sont corrigés** (vérifiés par
+exécution le 2026-11-30) ; **W2, W3, W4 et W6 restent ouverts** (voir
+`docs/RAPPORT_TESTS.md` §8), détaillés dans `LIMITATIONS.md` §7.
 
-1. **`planner.enhance` : `except` étroit, validation hors `try`.** Le
-   `try / except Exception` n'entoure que `llm_client.call` ; la validation de la
-   réponse est **hors** du `try`. Conséquence : (a) un `except` indifférencié
-   masque la différence panne réseau ↔ bug interne autour de l'appel ; (b) une
-   réponse LLM non JSON lève `InvalidLLMResponseException` **hors** de `enhance`
-   et **crashe** la boucle (point **W1**). *Atténué* à la frontière de la boucle
-   par `_OutageAwareLLM`, mais uniquement pour les coupures réseau.
-   *Perspective* : englober la validation dans le `try` (ou traiter l'exception
-   comme « rien de neuf ») et émettre `llm.enhance_error`.
+1. **W1/W5 corrigés — erreurs LLM et réponses invalides.** `planner.enhance`
+   englobe désormais la validation dans un `try` qui attrape
+   `InvalidLLMResponseException` (y compris une réponse non-chaîne convertie par
+   le validateur) : l'appel reste comptabilisé (`llm.call_logged`
+   porte la réponse brute), `planner.llm_enhance_error`
+   (`stage=validate_response`, `fallback=deterministic`) est émis, aucune
+   suggestion n'est appliquée et la boucle conclut proprement
+   (`correction_loop_exhausted` si la CV reste sous le seuil). `_is_llm_outage`
+   classe par **type** ( `ConnectionError`/`TimeoutError` par `isinstance`,
+   exceptions SDK/HTTP par couple module+classe exact, sans import) : un bug
+   interne nommé comme une panne n'est plus pris pour une coupure. Une exception
+   non réseau pendant l'appel est tracée séparément (`llm.internal_error`) et la
+   boucle s'arrête sans la déguiser en `llm.unavailable`. Trois runs réels à
+   client simulé sont conservés sous `runs/w1_w5_proofs/` (prose non JSON,
+   coupure réseau, `TypeError` interne).
 2. **Coût LLM = estimation (mock)**, jamais mesuré en réel (pas de clé API).
    Étiqueté sans ambiguïté ; `real_cost_usd: null` = point d'extension.
 3. **Dérive : PSI seulement, KS non implémenté** (point d'extension commenté,
@@ -603,9 +611,10 @@ Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Les poin
    la commande `pip install <sdk>`, puis retourne `1` sans lire le CSV, sans
    émettre d'événement et sans créer de dossier de trace. Un client injecté (tests)
    court-circuite ce contrôle comme celui de la clé. Le cas résiduel — SDK installé
-   mais import/appel en échec — reste absorbé par `planner.enhance` : l'appel est
-   consommé (`llm.call_attempted`, pas de `llm.call_logged`) et la boucle conclut
-   `correction_loop_exhausted` sans crash.
+   mais import/appel en échec — reste absorbé par `planner.enhance` ; la boucle
+   distingue désormais la coupure réseau (`llm.unavailable`) de l'erreur interne
+   (`llm.internal_error`) et conclut sans crash. Le budget n'est consommé
+   qu'après une réponse fournisseur réussie.
 8. **Matching Planner permissif** : `classification` ou `csv` suffisent à
    sélectionner le template tabulaire. Ce matching par mots-clés ne comprend pas
    le domaine métier.
@@ -618,8 +627,9 @@ Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Les poin
 11. **Réserve démontrée sur données fabriquées** : `PASS_WITH_RESERVE` est
     couvert par `runs/holdout_reserve_check`, avec CV à 1.0 et AUC test à 0.0 ;
     ce n'est pas une démonstration sur données réelles.
-12. **Campagne de faiblesses** : `tests/campaign` contient 9 échecs connus et
-    documentés ; ils ne sont pas résolus par le présent prototype.
+12. **Campagne de faiblesses** : `tests/campaign` contient **6 échecs connus**
+    (W2, W3, W4, W6) et 6 réussites ; W1 et W5 sont corrigés. Les points restants
+    ne sont pas résolus par le présent prototype.
 
 ---
 
@@ -636,12 +646,14 @@ Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Les poin
 | `evaluator.test_eval_done` | evaluator | mesure unique après la dernière CV et la boucle : `pipeline_id`, `auc_cv`, `auc_test`, `f1_test`, `logloss_test`, `train_size`, `test_size`, `holdout_skipped`, `holdout_reason`, `gap`. Cet événement ne porte pas actuellement `target`. |
 | `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension). **Non abonnés** dans `main.py` : le CLI ne les persiste pas (seuls les scripts les écrivent). |
 | `planner.llm_call_requested` | planner | intention d'appel LLM (avant budget) |
+| `planner.llm_enhance_error` | planner | réponse LLM invalide (`stage=validate_response`) ; `error`, `fallback=deterministic` (W1) |
 | `llm.call_attempted` | llm | tentative persistée avant que le SDK fournisseur traite le prompt (`provider`, prompt, plafond de tokens) |
-| `llm.call_logged` | llm | appel effectué (tokens, coût estimé, prompt, réponse) |
+| `llm.call_logged` | llm | appel effectué (tokens, coût estimé, prompt, réponse brute) |
 | `llm.suggestions_rejected` | response_validator | suggestions hors catalogue rejetées |
 | `planner.llm_suggestions_validated` | planner | suggestions retenues |
 | `planner.suggestion_applied` | planner | correction appliquée + effet (auc_before→after) |
-| `llm.unavailable` | llm | coupure réseau/API détectée (repli déterministe) |
+| `llm.unavailable` | llm | coupure réseau/API **classée par type** (repli déterministe) |
+| `llm.internal_error` | llm | erreur non réseau pendant l'appel LLM (bug logiciel), tracée distinctement et **jamais** déguisée en panne (W5) |
 | `llm.codegen_proposed` | llm (`codegen_fallback`) | proposition de code reçue (longueur, contexte) — démo non câblée au CLI |
 | `llm.codegen_rejected` | llm (`codegen_fallback`) | code refusé par la politique statique de `code_guard` (violations listées) |
 | `llm.codegen_error` | llm (`codegen_fallback`) | code accepté mais en échec à l'exécution (namespace restreint) |

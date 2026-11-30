@@ -3,18 +3,15 @@
 > Campagne adversariale menée pour **révéler les points faibles** du prototype.
 > Tous les tests ont été **réellement exécutés**. Chaque point faible est
 > **reproductible** via un test minimal fourni dans `tests/campaign/`.
-> Date : 2026-07-09 · Python 3.14.5 · scikit-learn 1.9.0.
+> Date de la campagne initiale : 2026-07-09 · Python 3.14.5 · scikit-learn 1.9.0.
 >
-> **STATUT RÉEL AU 2026-11-22 — les 6 correctifs (W1–W6) ne sont PAS appliqués.**
-> Ce constat provient d'une **lecture statique du code** ; aucun test n'a été
-> exécuté pour l'établir. Vérifié : `planner.llm_enhance_error` n'existe pas,
-> `StateManager` n'a ni verrou ni écriture atomique, `EventStore.get_all` et
-> `StateManager._load` ne tolèrent aucune corruption, `_is_llm_outage` classe par
-> sous-chaîne et `evaluate_result` n'a aucune garde d'entrée (cf. section 8).
-> Les tests de `tests/campaign/` assertent le comportement **corrigé** : ils sont
-> donc **en échec tant que W1–W6 restent ouverts**. Les comptages de la suite
-> nominale (**586 hors campagne**, mesurés le 2026-11-29 en WSL2) sont à jour ;
-> le chiffre de 541 tests / 100 % qui figurait ici n'était pas étayé.
+> **STATUT MESURÉ AU 2026-11-30 (WSL2).** Les correctifs **W1 et W5 sont
+> appliqués** ; **W2, W3, W4 et W6 restent ouverts**. `pytest tests/campaign -q`
+> donne **6 réussites et 6 échecs** (les échecs sont W2/W3/W4/W6). La suite
+> nominale `pytest --ignore=tests/campaign -q` donne **586 réussites, 0 échec**.
+> Preuve pré-correctif sur `HEAD` : 9 échecs, 3 réussites. Les tests de
+> `tests/campaign/` assertent le comportement **corrigé** et servent de
+> garde-fou de non-régression.
 
 ---
 
@@ -26,7 +23,7 @@
 | Couverture globale (branches incl.) | **87 %** (`--cov --cov-branch`) |
 | Couverture des **modules cœur** | planner 100 %, llm_client 100 %, response_validator 100 %, executor 100 %, evaluator 95 %, sklearn_adapter 96 %, memory 90–100 % |
 | Zones peu/non couvertes | `dashboard/app.py` **0 %**, `scripts/*` 67–75 %, `main.py` 82 % (boucle de correction + résilience partiellement) |
-| Nouveaux tests ajoutés (campagne) | **12** (`tests/campaign/`) — 3 verts (forces confirmées), **9 en échec attendu** (assertent les correctifs W1–W6 non appliqués) |
+| Nouveaux tests ajoutés (campagne) | **12** (`tests/campaign/`) — **6 verts** (W1, W5, force S1, replay tolérant), **6 en échec attendu** (W2/W3/W4/W6) |
 | Points faibles trouvés | **6** (2 HIGH, 3 MEDIUM, 1 LOW) — dont **5 vrais bugs** et 1 aggravant une limitation documentée |
 | Forces vérifiées | déterminisme byte-exact, replay tolérant en mode répertoire, replay d'un pipeline inexistant sans crash, filtre catalogue LLM solide |
 
@@ -44,17 +41,18 @@ n'est couvert par `LIMITATIONS.md`.
 
 | # | Sévérité | Localisation | Scénario de repro | Observé vs attendu | Verdict |
 |---|---|---|---|---|---|
-| **W1** | **HIGH** | `planner/planner.py:141-161` + `main.py:306-314` | LLM joignable mais renvoie de la **prose** (JSON absent) | **Observé** : `InvalidLLMResponseException` remonte hors de `enhance` → **crash** de `run_correction_loop` (l'executor n'est même pas atteint). **Attendu** : dégradation gracieuse, « le pipeline ne crashe jamais ». | **VRAI BUG** (non documenté) |
+| **W1** | **HIGH** | `planner/planner.py:141-161` + `main.py:306-314` | LLM joignable mais renvoie de la **prose** (JSON absent) | **Observé** : `InvalidLLMResponseException` remonte hors de `enhance` → **crash** de `run_correction_loop` (l'executor n'est même pas atteint). **Attendu** : dégradation gracieuse, « le pipeline ne crashe jamais ». | **VRAI BUG** (corrigé 2026-11-30) |
 | **W2** | **HIGH** | `memory/state_manager.py:14-27` | 30 threads écrivant le même `state.json` | **Observé** : **28/30 mises à jour perdues**, 13 threads lèvent `JSONDecodeError` (lecture d'un fichier en cours d'écriture). **Attendu** : ~30 pipelines en parallèle sans perte. | **VRAI BUG** |
 | **W3** | **MEDIUM-HIGH** | `memory/event_store.py:42-54` | 1 ligne tronquée au milieu de `events.jsonl` | **Observé** : `get_all()`/`replay()` lèvent `JSONDecodeError` → **toute la trace illisible**. Le loader **par répertoire** (`memory/replay.py:149`) tolère pourtant la même ligne → **incohérence**. **Attendu** : robustesse à une écriture interrompue. | **VRAI BUG** |
 | **W4** | **MEDIUM** | `memory/state_manager.py:14-18` | `state.json` tronqué | **Observé** : `get_pipeline_state()` lève `JSONDecodeError` → **budget LLM illisible** pour tout pipeline. **Attendu** : lecture défensive. | **VRAI BUG** |
-| **W5** | **MEDIUM** | `main.py:178-193` | Bug interne dont le nom de classe contient `Connection`/`Timeout`/`APIError` | **Observé** : `_is_llm_outage()` renvoie `True` → un **vrai bug logique est masqué** en repli réseau silencieux (faux positif par sous-chaîne). **Attendu** : ne classer en coupure que de vraies erreurs réseau. | **Aggrave la limitation #1** |
+| **W5** | **MEDIUM** | `main.py:178-193` | Bug interne dont le nom de classe contient `Connection`/`Timeout`/`APIError` | **Observé** : `_is_llm_outage()` renvoie `True` → un **vrai bug logique est masqué** en repli réseau silencieux (faux positif par sous-chaîne). **Attendu** : ne classer en coupure que de vraies erreurs réseau. | **Aggrave la limitation #1** (corrigé 2026-11-30) |
 | **W6** | **LOW** | `evaluator/evaluator.py:349-360` | `evaluate_result` avec cible mono-classe ou longueurs `y_true`/`proba` différentes | **Observé** : `ValueError` sklearn **non gardée**. **Attendu** : validation d'entrée explicite (comme l'adaptateur qui garde « target must be binary »). | **VRAI BUG** (mineur, chemin nominal non atteint) |
 
-Reproduction complète : `pytest tests/campaign -v` (12 tests — 3 verts, 9 en
-échec attendu). Les 9 tests en échec **assertent le comportement corrigé** : ils
-passeront au vert quand W1–W6 seront appliqués. Les 3 verts couvrent des forces
-confirmées (replay tolérant par répertoire, vraies erreurs réseau, déterminisme).
+Reproduction complète : `pytest tests/campaign -v` (12 tests — **6 verts, 6 en
+échec attendu** au 2026-11-30). Les 6 tests en échec **assertent le comportement
+corrigé** de W2/W3/W4/W6 et passeront au vert quand ces correctifs seront
+appliqués. Les 6 verts couvrent W1/W5 (corrigés), le replay tolérant par
+répertoire, les vraies erreurs réseau et le déterminisme.
 
 ---
 
@@ -90,6 +88,17 @@ banal du LLM (prose au lieu de JSON) met donc en défaut la promesse de résilie
 pour englober la validation, ou attraper `InvalidLLMResponseException` dans
 `run_correction_loop` et la traiter comme « rien de neuf » (arrêt propre, appel
 consommé). Émettre un `planner.llm_enhance_error` pour la tracer.
+
+**Correctif appliqué (2026-11-30).** C'est la première variante qui a été
+retenue : `planner.enhance` englobe la validation dans un `try` et attrape
+`InvalidLLMResponseException` ; le validateur convertit également une réponse
+non-chaîne (`None`, `bytes`) en cette exception ; il émet
+`planner.llm_enhance_error`
+(`stage=validate_response`, `fallback=deterministic`) puis retourne le plan
+courant. L'appel reste comptabilisé et `llm.call_logged` conserve la réponse
+brute. La boucle ne ré-exécute pas et conclut par `correction_loop_exhausted`
+si la CV reste sous le seuil. Vérifié par les 2 tests W1 et par
+`runs/w1_w5_proofs/w1_prose/`.
 
 ### W2 — StateManager : aucune sûreté concurrente *(HIGH, vrai bug)*
 
@@ -162,6 +171,14 @@ plus dangereux** (« bug **vu comme** une panne réseau »), non mentionné.
 
 **Correctif suggéré.** Classer sur des **types** d'exception (isinstance sur des
 classes SDK importées paresseusement) plutôt que sur des sous-chaînes de nom.
+
+**Correctif appliqué (2026-11-30).** `_is_llm_outage` reconnaît les erreurs
+réseau standard par `isinstance` (`ConnectionError`, `TimeoutError`) et les
+erreurs SDK/HTTP par couple exact `(module, classe)` (`openai`, `anthropic`,
+`httpx`, `httpcore`), sans import. `_OutageAwareLLM` mémorise séparément une
+exception non réseau dans `internal_error` ; la boucle émet alors
+`llm.internal_error` (jamais `llm.unavailable`) et s'arrête proprement.
+Vérifié par les 2 tests W5 et par `runs/w1_w5_proofs/w5_internal_typeerror/`.
 
 ### W6 — `evaluate_result` sans garde d'entrée *(LOW, vrai bug mineur)*
 
@@ -239,33 +256,34 @@ explicitement `« Target must be binary »`. À durcir par cohérence.
 # Suite complète + couverture branches
 python -m pytest --cov=. --cov-branch --cov-report=term-missing
 
-# Reproductions ciblées des 6 points faibles (+ 1 force) — tous verts
+# Campagne : 12 tests — 6 verts, 6 échecs attendus (W2/W3/W4/W6)
 python -m pytest tests/campaign -v
 ```
 
-Les tests de `tests/campaign/` **assertent le comportement corrigé** : ils
-échouent aujourd'hui et **passeront au vert** quand les correctifs W1–W6 seront
-appliqués — ils servent donc de **garde-fou de non-régression** pour les
-corrections à venir.
+Les tests de `tests/campaign/` **assertent le comportement corrigé** : au
+2026-11-30, W1/W5 sont verts et les 6 tests W2/W3/W4/W6 échouent encore. Ils
+servent donc de **garde-fou de non-régression** pour les corrections à venir.
 
 ---
 
-## 8. Statut des correctifs (constat au 2026-11-22)
+## 8. Statut des correctifs (mesuré au 2026-11-30)
 
-> Statut établi par **lecture statique du code** ; **aucun test n'a été exécuté**
-> pour le produire. À re-vérifier par exécution en WSL2 avant toute communication
-> externe.
+> Statut établi par **exécution en WSL2** : `pytest tests/campaign -q` →
+> 6 réussites, 6 échecs ; `pytest --ignore=tests/campaign -q` → 586 réussites.
+> Preuve pré-correctif sur `HEAD` : 9 échecs, 3 réussites.
 
 | # | Correctif attendu | Statut | Preuve dans le code |
 |---|---|---|---|
-| **W1** | Dégradation gracieuse sur réponse LLM non-JSON | **Non appliqué** | `planner/planner.py:141-148` : le `try` n'entoure que `llm_client.call` ; `validate_llm_suggestions` est hors `try` → l'exception s'échappe. `planner.llm_enhance_error` absent. |
+| **W1** | Dégradation gracieuse sur réponse LLM non-JSON | **Appliqué (2026-11-30)** | `planner/planner.py` : `try/except InvalidLLMResponseException` autour de `validate_llm_suggestions` ; `llm/response_validator.py` convertit aussi une réponse non-chaîne en cette exception ; émission de `planner.llm_enhance_error` (`stage=validate_response`, `fallback=deterministic`) puis retour du plan courant. |
 | **W2** | Écriture `StateManager` atomique + sûreté concurrente | **Non appliqué** | `memory/state_manager.py` : read-modify-write, `_save` en `open("w")` (truncate), aucun verrou. |
 | **W3** | `EventStore.get_all` tolérant à une ligne corrompue | **Non appliqué** | `memory/event_store.py` : `json.loads` sans `try/except`. Le loader par répertoire de `memory/replay.py`, lui, tolère la même ligne → incohérence. |
 | **W4** | `StateManager._load` tolérant à un JSON tronqué | **Non appliqué** | `memory/state_manager.py` : `json.load` sans garde → toute lecture d'état, donc le budget LLM, échoue. |
-| **W5** | `_is_llm_outage` classant par **type** d'exception | **Non appliqué** | `main.py` : classification par sous-chaîne du nom de classe (`Connection`/`Timeout`/`Unavailable`/`APIError`). |
+| **W5** | `_is_llm_outage` classant par **type** d'exception | **Appliqué (2026-11-30)** | `main.py` : `isinstance` pour `ConnectionError`/`TimeoutError` + couple exact `(module, classe)` pour `openai`/`anthropic`/`httpx`/`httpcore` ; `_OutageAwareLLM.internal_error` + événement `llm.internal_error`. |
 | **W6** | Garde d'entrée dans `evaluate_result` | **Non appliqué** | `evaluator/evaluator.py` : `y_true`/`proba` passés directement à sklearn, sans contrôle de classe unique ni de longueurs. |
 
-**Conséquence.** La promesse « le pipeline ne crashe jamais » n'est pas tenue
-pour le cas le plus banal du LLM (une réponse en prose). Tant que W1 n'est pas
-traité, cette formulation doit être lue comme un **objectif**, non comme une
-propriété vérifiée du système.
+**Conséquence.** W1 est corrigé : une réponse en prose ne crashe plus la boucle
+et est tracée par `planner.llm_enhance_error`. W5 est corrigé : une vraie
+coupure émet `llm.unavailable`, un bug interne émet `llm.internal_error`. La
+promesse de non-crash est donc vérifiée sur ces deux cas par les tests de
+campagne et les runs de `runs/w1_w5_proofs/`. Les limites W2/W3/W4/W6 restent
+ouvertes.

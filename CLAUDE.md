@@ -27,13 +27,15 @@ tests/     → unit/ et integration/
 - Tout appel LLM doit être loggé dans la Memory avant traitement
 - Les templates de pipelines sont des fichiers YAML dans planner/templates/
 
-## État des tests (mesuré le 2026-11-29 en WSL2)
+## État des tests (mesuré le 2026-11-30 en WSL2)
 
 - Suite nominale : **586 réussites** mesurées hors `tests/campaign`
   (`pytest --ignore=tests/campaign -q`), dont 11 dans
   `tests/integration/test_cli_llm.py`.
-- Campagne `tests/campaign` : **12 tests**, dont **9 échecs attendus** tant que
-  les correctifs W1–W6 ne sont pas appliqués (mesuré : 9 échecs, 3 réussites).
-- **W1–W6 sont ouverts** : voir `LIMITATIONS.md` §1 et §7, et
-  `docs/RAPPORT_TESTS.md` §8 (statut établi par lecture du code).
+- Campagne `tests/campaign` : **12 tests**, dont **6 échecs attendus** tant que
+  les correctifs W2/W3/W4/W6 ne sont pas appliqués (mesuré : 6 échecs,
+  6 réussites). Les tests W1 et W5 passent.
+- **W1 et W5 sont corrigés** ; **W2, W3, W4 et W6 restent ouverts** : voir
+  `LIMITATIONS.md` §1 et §7, et `docs/RAPPORT_TESTS.md` §8 (statut mesuré par
+  exécution).
 - Ne jamais présenter un chiffre de test comme mesuré sans l'avoir exécuté.

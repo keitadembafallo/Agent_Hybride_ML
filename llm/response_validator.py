@@ -68,6 +68,14 @@ class ResponseValidator:
     # ── JSON parsing ──────────────────────────────────────────────────────────
 
     def _parse(self, response: str) -> list:
+        # A provider may return a non-string payload (e.g. ``None`` when the
+        # message has no text content). Treat it as an invalid LLM response so
+        # planner.enhance applies the same graceful W1 fallback instead of
+        # leaking an AttributeError outside its try/except.
+        if not isinstance(response, str):
+            raise InvalidLLMResponseException(
+                f"LLM response must be a string, got {type(response).__name__}."
+            )
         text = response.strip()
         if not text:
             raise InvalidLLMResponseException("LLM response is empty.")

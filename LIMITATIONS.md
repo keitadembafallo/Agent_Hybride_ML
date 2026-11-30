@@ -4,48 +4,48 @@ Document assumé pour la soutenance : ces points sont **identifiés et tracés**
 découverts en séance. Aucun n'est bloquant pour le prototype ; chacun a une
 perspective de correction.
 
-## 1. `planner.enhance` : `except` étroit d'un côté, validation hors `try` de l'autre
+## 1. W1/W5 — réponses LLM invalides et classification des pannes (corrigés)
 
-**Constat exact (relu dans le code le 2026-11-22).** Le `try / except Exception`
-de `enhance` (`planner/planner.py`) n'entoure **que** `llm_client.call`
-(lignes 141-145). La **validation** de la réponse
-(`validator.validate_llm_suggestions`, ligne 148) est **hors** du `try`.
+**État historique (constat du 2026-11-22, reproduit sur `HEAD` le 2026-11-30).**
+Le `try / except Exception` de `enhance` (`planner/planner.py`) n'entourait que
+`llm_client.call`. La validation (`validator.validate_llm_suggestions`) était
+hors du `try` : une réponse non JSON (prose, markdown) levait
+`InvalidLLMResponseException`, qui traversait `enhance` puis était re-levée par
+`run_correction_loop` → **crash** du CLI (W1). Par ailleurs, `_is_llm_outage`
+classait les exceptions par **sous-chaîne du nom de classe**
+(`Connection`/`Timeout`/`Unavailable`/`APIError`) et attrapait tout `OSError` :
+un bug interne nommé `ConnectionParsingTimeoutBug` était pris pour une coupure
+réseau (W5). Preuve pré-correctif : `pytest tests/campaign -q` sur `HEAD` →
+**9 échecs, 3 réussites**, dont les 3 tests W1/W5.
 
-**Deux limites distinctes en découlent.**
+**Correctif appliqué (vérifié le 2026-11-30).**
 
-- **(a) `except` indifférencié autour de l'appel.** Il attrape aussi bien une
-  **coupure réseau/API** (cas visé) qu'un **bug interne** survenant pendant
-  l'appel. L'agent ne distingue donc pas une panne d'infrastructure d'un défaut
-  logiciel à cet endroit : les deux se traduisent par « le LLM n'a rien proposé de
-  neuf » et un arrêt silencieux de la boucle.
-- **(b) Validation hors `try` — non documentée auparavant.** Une réponse LLM non
-  JSON (prose, markdown) lève `InvalidLLMResponseException` **hors** de `enhance`.
-  Dans `run_correction_loop`, le `except` ne rattrape que les coupures réseau et
-  **re-lève** le reste → **le CLI crashe**. C'est le point **W1** de la campagne
-  (voir `docs/RAPPORT_TESTS.md`, section 8). La formulation « le pipeline ne
-  crashe jamais » décrit donc un **objectif**, pas une propriété vérifiée.
+- **W1.** `planner.enhance` englobe désormais la validation dans un
+  `try/except InvalidLLMResponseException`. Une réponse non-chaîne (`None`,
+  `bytes`, objet) est convertie en `InvalidLLMResponseException` par le
+  validateur, donc traitée par le même chemin. L'appel reste comptabilisé (il a
+  eu lieu) et la réponse brute reste tracée par `llm.call_logged` ;
+  `planner.llm_enhance_error` (`stage=validate_response`,
+  `fallback=deterministic`) est émis ; aucune suggestion n'est appliquée ; la
+  boucle s'arrête sans ré-exécuter et conclut par un verdict normal
+  (`correction_loop_exhausted` si la CV reste sous le seuil).
+- **W5.** `_is_llm_outage` classe par **type** : `isinstance` pour
+  `ConnectionError`/`TimeoutError`, puis couple exact `(module, classe)` pour
+  `openai`, `anthropic`, `httpx` et `httpcore`, sans importer ces SDK. Une
+  exception non réseau est mémorisée dans `_OutageAwareLLM.internal_error` ;
+  la boucle émet `llm.internal_error` et s'arrête **sans** émettre
+  `llm.unavailable`. Une vraie coupure émet toujours `llm.unavailable` et
+  conclut par `llm_unavailable_fallback`.
 
-**Atténuation en place (Phase 4).** `main.run_correction_loop` enveloppe le client
-dans `_OutageAwareLLM`, qui **classe** l'exception : si elle est de nature réseau
-(`ConnectionError`/`TimeoutError`/`OSError` ou nom de classe SDK type
-`APIConnectionError`), la boucle émet `llm.unavailable` et conclut proprement
-(`pipeline.concluded`, `reason=llm_unavailable_fallback`). Deux réserves :
-cette classification n'a lieu **qu'à la frontière de la boucle** — un bug interne
-d'`enhance` qui ne remonte jamais (puisque `enhance` l'avale) reste **invisible** ;
-et une exception qui **s'échappe** (cas (b), validation) n'est pas couverte non
-plus, puisque la boucle re-lève tout ce qu'elle ne classe pas comme réseau. La
-classification elle-même se fait par **sous-chaîne du nom de classe** (point
-**W5**), ce qui peut masquer un vrai bug en fausse coupure réseau.
+**Preuve mesurée (2026-11-30, WSL2).** `pytest tests/campaign -q` →
+**6 réussites, 6 échecs** (W2/W3/W4/W6) ; les 3 tests W1/W5 passent.
+`pytest --ignore=tests/campaign -q` → **586 réussites, 0 échec**. Trois runs
+réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose non JSON,
+coupure réseau, `TypeError` interne).
 
-**Perspective (non faite, à assumer).** Resserrer le `except` d'`enhance` côté cœur
-pour **re-lever** les exceptions non réseau (laissant le garde-fou de la boucle les
-voir), ou émettre un événement distinct `llm.enhance_error` portant le type
-d'exception. En complément, traiter **W1** : englober la validation dans le `try`,
-ou attraper `InvalidLLMResponseException` dans `run_correction_loop` et la traiter
-comme « rien de neuf » (arrêt propre, appel consommé). Cela rendrait observable la
-différence panne réseau ↔ bug interne **et** supprimerait le crash sur une réponse
-en prose. *Non corrigé dans cette phase pour ne pas modifier le module cœur
-`planner`.*
+**Reste ouvert.** W2, W3, W4 et W6 (§7). La distinction panne réseau ↔ bug
+interne est désormais observable dans la trace, mais la robustesse concurrente
+et la tolérance à la corruption de la Memory ne sont pas traitées ici.
 
 ## 2. Coût LLM = estimation (mock), jamais mesuré en conditions réelles
 
@@ -105,19 +105,22 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 `runs/benchmark/openml_results_boosted.json`. Cela répond à la faiblesse
 « aucune validation publique » du rapport comparatif.
 
-## 7. Limites identifiées par la campagne de tests, **non corrigées**
+## 7. Limites identifiées par la campagne de tests, **restant ouvertes**
 
 Ces points sont documentés dans `docs/RAPPORT_TESTS.md` et **restent ouverts** au
-2026-11-22 (constat par lecture statique, aucun test exécuté pour l'établir).
-Ils ne figuraient pas dans les sections 1 à 6 ci-dessus.
+2026-11-30 (statut mesuré par exécution). **W1 et W5 sont corrigés** (voir §1) ;
+ils ne figurent donc plus dans ce tableau. Les points ci-dessous ne figuraient
+pas dans les sections 1 à 6 ci-dessus.
 
 | # | Limite | Impact | État |
 |---|---|---|---|
 | **W2** | `StateManager` : read-modify-write non atomique, `_save` en `open("w")` (truncate), aucun verrou | Mises à jour perdues sous concurrence ; **budget LLM non garanti** (plafond d'appels) ; objectif « ~30 pipelines en parallèle » non tenu | Non corrigé |
 | **W3** | `EventStore.get_all` : `json.loads` sans garde | Une ligne corrompue rend **toute** la trace illisible ; `main.run_pipeline` lit `get_all()` au démarrage → crash avant planification | Non corrigé |
 | **W4** | `StateManager._load` : `json.load` sans garde | Un `state.json` tronqué casse toute lecture d'état, donc le budget LLM | Non corrigé |
-| **W5** | `_is_llm_outage` : classification par sous-chaîne du nom de classe | Un vrai bug logique peut être **masqué** en fausse coupure réseau | Non corrigé |
 | **W6** | `evaluate_result` : aucune garde d'entrée | `ValueError` sklearn brute sur cible mono-classe ou longueurs incohérentes ; méthode publique non défensive | Non corrigé |
+
+**W5** (classification par sous-chaîne du nom de classe) est **corrigé** depuis
+le 2026-11-30 : voir §1. **W1** (réponse LLM non JSON) l'est également.
 
 **Incohérence à noter.** `memory/replay.py` (chargement par répertoire) et
 `dashboard/app.py` **tolèrent** déjà une ligne illisible (`try/except → continue`),

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from bus.event_bus import Event, EventBus
+from llm.response_validator import InvalidLLMResponseException
 from planner.template_loader import (
     PipelineConstraints,
     PipelineStep,
@@ -37,6 +38,7 @@ _TEMPLATE_KEYWORDS: dict[str, list[str]] = {
 
 _EVENT_PLAN_CREATED = "planner.plan_created"
 _EVENT_LLM_CALL_REQUESTED = "planner.llm_call_requested"
+_EVENT_LLM_ENHANCE_ERROR = "planner.llm_enhance_error"
 _EVENT_LLM_SUGGESTIONS_VALIDATED = "planner.llm_suggestions_validated"
 _EVENT_SUGGESTION_APPLIED = "planner.suggestion_applied"
 
@@ -145,7 +147,24 @@ class Planner:
             return plan
 
         # 3. Validate — rejects are logged by ResponseValidator to EventStore.
-        valid_suggestions = validator.validate_llm_suggestions(response, catalog)
+        # A syntactically invalid answer (prose, truncated JSON, wrong shape) is
+        # not a crash: the call already happened and is traced (llm.call_logged
+        # carries the raw response), so we record an explicit enhance error and
+        # fall back to the current plan. Other bugs are NOT swallowed here.
+        try:
+            valid_suggestions = validator.validate_llm_suggestions(response, catalog)
+        except InvalidLLMResponseException as exc:
+            self._bus.publish(Event(
+                type=_EVENT_LLM_ENHANCE_ERROR,
+                source="planner",
+                payload={
+                    "pipeline_id": plan.pipeline_id,
+                    "stage": "validate_response",
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "fallback": "deterministic",
+                },
+            ))
+            return plan
 
         # 4. Publish validated suggestions.
         self._bus.publish(Event(
