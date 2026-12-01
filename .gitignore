@@ -1,1 +1,16 @@
 .venv/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets
+.env
+
+# Artefacts generes
+*.joblib
+*.corrupt
+*.corrupt.*
+runs/export_check*/
+runs/w1_w5_proofs/
