@@ -14,3 +14,4 @@ __pycache__/
 *.corrupt.*
 runs/export_check*/
 runs/w1_w5_proofs/
+runs/seed_check/

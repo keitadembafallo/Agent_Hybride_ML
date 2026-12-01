@@ -48,10 +48,10 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **1er décembre 2026** : **601 réussites** avec
+- Vérification la plus récente, le **1er décembre 2026** : **629 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 11 dans
-  `tests/integration/test_cli_llm.py` et 15 tests d'export de modèle /
-  `predict.py`) ; `pytest tests/campaign -q` conserve
+  `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
+  `predict.py` et 28 tests de la CLI des générateurs de données) ; `pytest tests/campaign -q` conserve
   **1 échec connu** (W2, concurrence), tous les autres tests de
   `tests/campaign/test_campaign_weaknesses.py` passent. Ce n'est pas une erreur
   d'installation.
@@ -477,7 +477,33 @@ wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd /mnt/c/Users/DELL/Documents/STAGE/
 Générer un jeu de données de démonstration :
 ```powershell
 python runs/act1/make_dataset.py    # dataset churn apprenable
+python runs/act2/make_dataset.py    # cercles concentriques (non linéaire, chemin LLM)
 ```
+
+Les deux générateurs acceptent `--seed`, `--n-rows` et `--out` (aide :
+`--help`). Sans argument, le CSV produit est identique octet pour octet à
+l'historique.
+
+| Script | `--seed` (défaut) | `--n-rows` (défaut) | `--out` (défaut, relatif au répertoire courant) |
+|---|---|---|---|
+| `runs/act1/make_dataset.py` | 7 | 800 | `runs/act1/data.csv` |
+| `runs/act2/make_dataset.py` | 11 | 800 | `runs/act2/data.csv` |
+
+```powershell
+python runs/act1/make_dataset.py --seed 1 --n-rows 1000 --out runs/seed_check/1/data.csv
+```
+
+Contraintes (code de sortie `1`, **aucun fichier écrit**, message sur stderr) :
+`--seed` doit être un entier dans `[0, 2^32-1]` ; `--n-rows` doit être un entier
+d'au moins **80**, et chaque classe doit compter au moins **40** exemples dans
+le jeu généré. Raison : le hold-out stratifié réserve 25 % au test et exige au
+moins 10 exemples par classe (`MIN_TEST_PER_CLASS`), soit 10 / 0,25 = 40 par
+classe. Pour l'acte 1, la répartition Yes/No dépend de la graine : elle est
+vérifiée en mémoire avant l'écriture (ex. `--seed 0 --n-rows 80` →
+`{'Yes': 44, 'No': 36}`, refusé). La forme historique `make_dataset.py <chemin>`
+reste acceptée. Les fonctions Python `make_dataset(path, n, seed)` et
+`make_circles_dataset(path, n, noise, seed)` gardent leur signature (le banc de
+validation les appelle directement, sans ce contrôle CLI).
 
 ### 6.3 Lancer le banc de validation complet (20 runs, mock LLM)
 
