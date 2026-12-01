@@ -118,6 +118,7 @@ def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_T
         "executor.job_started",
         "executor.job_completed",
         "executor.job_failed",
+        "executor.model_exported",
         "evaluator.eval_done",
         "evaluator.test_eval_done",
         "llm.call_attempted",
@@ -392,6 +393,23 @@ def _conclude_with_holdout(
     correction_attempted: bool = False,
 ) -> FinalVerdict:
     """Measure the untouched test set once, persist its trace and close the run."""
+    # Export the fitted final model BEFORE the hold-out trace event, so the
+    # terminal event stays pipeline.concluded (existing contract). The artifact
+    # is fitted on the train partition only; it is the very object measured on
+    # the hold-out just below. Without a store_dir nothing is written.
+    export: dict | None = None
+    export_model = getattr(executor, "export_model", None)
+    if store_dir is not None and export_model is not None:
+        try:
+            candidate = export_model(
+                pipeline_id=plan.pipeline_id, dest_dir=store_dir
+            )
+        except Exception as exc:  # export must never crash a concluded run
+            _err(f"Model export failed: {type(exc).__name__}: {exc}")
+        else:
+            if isinstance(candidate, dict):
+                export = candidate
+
     # A minimal executor supplied by an orchestrator caller may not expose the
     # optional hold-out hook; in that case the verdict rests on CV alone instead
     # of crashing the conclusion.
@@ -449,6 +467,14 @@ def _conclude_with_holdout(
         "drift_detected": existing.get("drift_detected"), "seuil": report.threshold,
         "random_state": 42,
     }
+    if export is not None:
+        card.update({
+            "model_file": export["model_file"],
+            "model_sha256": export["model_sha256"],
+            "sklearn_version": export["sklearn_version"],
+            "feature_columns": export["feature_columns"],
+            "positive_class": export["positive_class"],
+        })
     if store_dir is not None:
         store_dir.mkdir(parents=True, exist_ok=True)
         (store_dir / "model_card.json").write_text(

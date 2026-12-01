@@ -48,9 +48,10 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **30 novembre 2026** : **586 réussites** avec
+- Vérification la plus récente, le **1er décembre 2026** : **601 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 11 dans
-  `tests/integration/test_cli_llm.py`) ; `pytest tests/campaign -q` conserve
+  `tests/integration/test_cli_llm.py` et 15 tests d'export de modèle /
+  `predict.py`) ; `pytest tests/campaign -q` conserve
   **1 échec connu** (W2, concurrence), tous les autres tests de
   `tests/campaign/test_campaign_weaknesses.py` passent. Ce n'est pas une erreur
   d'installation.
@@ -253,6 +254,13 @@ developpement/
     les vrais boosters lorsqu'ils sont installés, avec repli sur
     `HistGradientBoostingClassifier`. `FLAMLAdapter` existe, mais le CLI ne le
     sélectionne pas : `main.py` instancie l'adaptateur sklearn.
+- **Export du modèle** : `Executor.export_model(pipeline_id, dest_dir)` écrit
+  `model.joblib` (le `Pipeline` sklearn complet, prétraitement + modèle, ajusté
+  sur le train seul) et publie `executor.model_exported` (`model_file`, `sha256`,
+  `size_bytes`). `main.py` l'appelle dans `_conclude_with_holdout`, **avant**
+  `pipeline.concluded`, pour tout run qui a un modèle entraîné (PASS,
+  PASS_WITH_RESERVE, FAIL) ; jamais en cas de `job_failed`. Sans `store_dir`,
+  aucun fichier n'est écrit. `predict.py` recharge cet artefact.
 
 ### 3.5 LLM (`llm/`)
 
@@ -499,11 +507,50 @@ pipelines et affiche pour chacun : plan exécuté, trajectoire de l'AUC,
 corrections appliquées, appels LLM (prompt/réponse/suggestions retenues &
 rejetées), dérive, timeline complète.
 
+### 6.6 Exporter le modèle et prédire sur de nouveaux clients
+
+Chaque run qui a entraîné un modèle (verdicts `PASS`, `PASS_WITH_RESERVE` et
+`FAIL` ; jamais en cas de `job_failed`) écrit dans son `--store-dir`, à côté de
+`model_card.json` :
+
+- `model.joblib` — le `Pipeline` sklearn complet (prétraitement + modèle final),
+  déjà ajusté sur le train, **sans** le jeu de données ;
+- l'événement `executor.model_exported` (`model_file`, `sha256`, `size_bytes`),
+  émis avant `pipeline.concluded`.
+
+```powershell
+# 1) produire un modèle
+python main.py "pipeline churn CSV classification" --data runs/act1/data.csv --store-dir runs/export_check
+
+# 2) scorer un client (JSON) ou un lot (JSON liste / CSV)
+python predict.py --model runs/export_check/model.joblib --input runs/export_check/client_exemple.json
+```
+
+`predict.py` est **autonome et en lecture seule** (aucun module cœur modifié). Il
+charge le `model_card.json` du même dossier, **vérifie le SHA-256** du fichier
+(différence → erreur, code `1`, aucune prédiction), affiche d'abord le statut du
+modèle (verdict, reason, recommandation, AUC CV/test), puis pour chaque ligne
+`P(Yes) = 0.83 → Yes`. La cible n'est pas requise en entrée (ignorée si
+présente) ; une colonne manquante produit une erreur listant les colonnes
+attendues (code `1`) ; les colonnes en trop sont ignorées avec un avertissement ;
+les valeurs manquantes sont laissées au prétraitement.
+
+Un verdict `PASS_WITH_RESERVE`, `FAIL` ou une recommandation `non_exploitable`
+affiche un avertissement explicite (« modèle non exploitable : ne pas utiliser
+pour décider ») tout en produisant la prédiction. Une version de scikit-learn
+différente de celle de l'entraînement produit un avertissement, pas un échec.
+
+> **Sécurité.** Un fichier `.joblib` est un *pickle* : `joblib.load` peut
+> exécuter du code arbitraire. N'ouvrir que des `.joblib` produits par soi-même
+> (ou d'une source totalement fiable). Cet avertissement figure dans l'aide de
+> `predict.py` (`--help`).
+
 ---
 
 ## 7. Comment tester
 
-État mesuré le 2026-11-30 en WSL2 : **586 tests passent hors `tests/campaign`**.
+État mesuré le 2026-12-01 en WSL2 : **601 tests passent hors `tests/campaign`**
+(586 + 15 tests d'export de modèle et de `predict.py`).
 La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
 W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -554,12 +601,15 @@ Répartition indicative :
 | `unit/test_codegen_fallback.py` | 11 | fallback code-gen borné (`code_guard`) |
 | `unit/test_flaml_adapter.py` | 6 | adaptateur FLAML (non sélectionné par le CLI) |
 | `integration/test_cli_llm.py` | 11 | activation LLM via le CLI (clients simulés) |
+| `integration/test_model_export.py` | 8 | export `model.joblib`, champs de carte, `model_exported`, hybride, FAIL/réserve |
+| `integration/test_predict_cli.py` | 7 | `predict.py` : JSON/CSV, SHA-256, avertissements de verdict/version |
 
 Ce tableau est indicatif. Les nombres indiqués sont des **occurrences de
 `def test_`** relevées par lecture du code, et non des tests collectés (la
-paramétrisation peut augmenter le total). Total relevé : **525 occurrences** sur
-28 fichiers (341 unit, 133 integration, 38 security, 12 campagne). Cette
-répartition est **à confirmer** par `pytest --collect-only -q` en WSL2.
+paramétrisation peut augmenter le total). Total relevé : **30 fichiers**
+(341 unit, 148 integration, 38 security, 12 campagne) ; les 15 tests d'export et
+de `predict.py` sont comptés dans `integration`. Cette répartition est **à
+confirmer** par `pytest --collect-only -q` en WSL2.
 
 ---
 
@@ -632,6 +682,24 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
     (W2, concurrence de `StateManager`) et 11 réussites ; W1, W3, W4, W5 et W6
     sont corrigés. La concurrence de `StateManager` n'est pas résolue par le
     présent prototype.
+13. **Modèle exporté entraîné sur 75 % des données** : `model.joblib` est le
+    `Pipeline` final ajusté sur la partition d'entraînement (le hold-out de 25 %
+    n'est jamais utilisé pour l'ajustement). Quand le hold-out est ignoré (petit
+    jeu), la partition d'entraînement est le jeu complet. Le modèle exporté n'est
+    donc pas ré-entraîné sur 100 % des données après la mesure.
+14. **Classe positive = ordre alphabétique** : `LabelEncoder` encode `1` la
+    dernière classe dans l'ordre trié des libellés. `positive_class` restitue ce
+    libellé, mais aucune option `--positive-label` n'existe : pour une cible
+    `{good, bad}`, la classe positive est `good` (et non un choix métier).
+15. **Compatibilité liée à scikit-learn** : `model.joblib` est un *pickle* de
+    `Pipeline`. Il est relu avec la version installée ; une version différente de
+    `sklearn_version` (carte) produit un avertissement, pas une garantie. Un
+    `.joblib` peut aussi exécuter du code au chargement : n'ouvrir que des
+    fichiers produits par soi-même.
+16. **État non protégé contre l'écriture concurrente (W2)** : `StateManager`
+    reste un *read-modify-write* sans verrou. L'export et `predict.py` sont
+    conçus pour un usage **mono-processus** ; plusieurs runs écrivant le même
+    `--store-dir` en parallèle peuvent perdre des mises à jour d'état.
 
 ---
 
@@ -660,6 +728,7 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
 | `llm.codegen_rejected` | llm (`codegen_fallback`) | code refusé par la politique statique de `code_guard` (violations listées) |
 | `llm.codegen_error` | llm (`codegen_fallback`) | code accepté mais en échec à l'exécution (namespace restreint) |
 | `llm.codegen_applied` | llm (`codegen_fallback`) | code accepté et exécuté, feature valide produite |
+| `executor.model_exported` | executor | modèle final exporté : `pipeline_id`, `model_file` (`model.joblib`), `sha256`, `size_bytes`. Émis **avant** `pipeline.concluded`. |
 | `pipeline.concluded` | orchestrator | clôture : `pipeline_id`, `verdict`, `business_status` (compatibilité replay), `target`, `target_classes`, `reason`, `auc_cv`, `auc_test`, `recommendation`, `llm_calls`, `holdout_skipped`, `holdout_reason`, `best_model`, `gap` |
 
 `target_classes` est le mapping sérialisable `{classe: 0 ou 1}` fourni par
@@ -680,6 +749,11 @@ Une carte réelle contient les champs suivants :
 | `train_size`, `test_size`, `holdout_skipped` | tailles réellement évaluées et état du hold-out. |
 | `best_model`, `llm_calls`, `suggestions_appliquees` | modèle retenu et historique de correction. |
 | `drift_detected`, `seuil`, `random_state` | état de dérive disponible, seuil AUC et seed. |
+| `model_file` | nom du fichier exporté (`model.joblib`), dans le même dossier que la carte. |
+| `model_sha256` | SHA-256 du fichier `model.joblib`, vérifié par `predict.py` avant toute prédiction. |
+| `sklearn_version` | version de scikit-learn utilisée pour l'entraînement (comparée à celle de l'inférence). |
+| `feature_columns` | schéma d'entrée : liste `{name, kind}` avec `kind ∈ {numeric, categorical}`, dans l'ordre attendu par le `Pipeline`. |
+| `positive_class` | libellé d'origine de la classe encodée `1` (déduit de `target_classes`), utilisé par `predict.py` pour afficher `P(libellé)`. |
 
 Exemple réel d'un run avec `--target Fraude` : `target` vaut `Fraude` et
 `target_classes` vaut `{ "No": 0, "Yes": 1 }`. Son hold-out était ignoré car

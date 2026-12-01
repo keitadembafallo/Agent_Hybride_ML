@@ -295,6 +295,12 @@ class SklearnAdapter:
 
         num_cols = X_train.select_dtypes(include=["number"]).columns.tolist()
         cat_cols = X_train.select_dtypes(exclude=["number"]).columns.tolist()
+        # Input schema of the fitted Pipeline, exposed for model export/predict.
+        # It is derived from the feature frame only (target already dropped).
+        self._ctx["_feature_columns"] = (
+            [{"name": c, "kind": "numeric"} for c in num_cols]
+            + [{"name": c, "kind": "categorical"} for c in cat_cols]
+        )
 
         # Resolve cumulative enrichments into concrete transformers. The pipelines
         # below are constructed fresh every call from the dedup'd set, so a
@@ -463,13 +469,7 @@ class SklearnAdapter:
                 "test_size": 0,
             }
 
-        best_name = self._build_result()["best_model"]
-        clf = self._ctx["_models"][best_name]
-        final_pipeline = Pipeline([
-            ("preprocessor", clone(self._ctx["_preprocessor"])),
-            ("model", clone(clf)),
-        ])
-        final_pipeline.fit(self._ctx["_X_train"], self._ctx["_y_train"])
+        final_pipeline = self.final_estimator()
         probas = final_pipeline.predict_proba(self._ctx["_X_test"])[:, 1]
         y_test = self._ctx["_y_test"]
         return {
@@ -481,6 +481,41 @@ class SklearnAdapter:
             "train_size": int(len(self._ctx["_y_train"])),
             "test_size": int(len(y_test)),
         }
+
+    # ── Final fitted model (export) ───────────────────────────────────────────
+
+    def final_estimator(self) -> Pipeline:
+        """Return the final fitted Pipeline (preprocessing + best model).
+
+        It is fitted once on the train partition and cached in the context, so
+        the exported artifact is exactly the one measured on the hold-out. When
+        the hold-out was skipped, the "train" partition is the whole dataset
+        (see ``_impute_and_encode``), and the model is fitted on it here.
+        """
+        cached = self._ctx.get("_final_pipeline")
+        if cached is not None:
+            return cached
+        best_name = self._build_result()["best_model"]
+        if best_name is None:
+            raise SklearnAdapterError("No trained model available for export.")
+        pipeline = Pipeline([
+            ("preprocessor", clone(self._ctx["_preprocessor"])),
+            ("model", clone(self._ctx["_models"][best_name])),
+        ])
+        pipeline.fit(self._ctx["_X_train"], self._ctx["_y_train"])
+        self._ctx["_final_pipeline"] = pipeline
+        return pipeline
+
+    def feature_columns(self) -> list[dict[str, str]]:
+        """Input schema of the fitted Pipeline: ``[{name, kind}]``."""
+        return list(self._ctx.get("_feature_columns", []))
+
+    def positive_class(self) -> str | None:
+        """Original label encoded as 1 (LabelEncoder sorted order)."""
+        for label, code in (self._ctx.get("_target_classes") or {}).items():
+            if code == 1:
+                return label
+        return None
 
     # ── Result builder ────────────────────────────────────────────────────────
 

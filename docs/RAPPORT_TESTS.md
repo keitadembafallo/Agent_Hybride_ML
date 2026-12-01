@@ -5,10 +5,11 @@
 > **reproductible** via un test minimal fourni dans `tests/campaign/`.
 > Date de la campagne initiale : 2026-07-09 · Python 3.14.5 · scikit-learn 1.9.0.
 >
-> **STATUT MESURÉ AU 2026-11-30 (WSL2).** Les correctifs **W1, W3, W4, W5 et W6
+> **STATUT MESURÉ AU 2026-12-01 (WSL2).** Les correctifs **W1, W3, W4, W5 et W6
 > sont appliqués** ; **W2 reste ouvert**. `pytest tests/campaign -q` donne
 > **11 réussites et 1 échec** (W2). La suite nominale
-> `pytest --ignore=tests/campaign -q` donne **586 réussites, 0 échec**. Preuve
+> `pytest --ignore=tests/campaign -q` donne **601 réussites, 0 échec**
+> (586 + 15 tests d'export de modèle et de `predict.py`). Preuve
 > pré-correctif sur `HEAD` : 9 échecs, 3 réussites. Les tests de
 > `tests/campaign/` assertent le comportement **corrigé** et servent de
 > garde-fou de non-régression.
@@ -293,7 +294,8 @@ servent donc de **garde-fou de non-régression** pour les corrections à venir.
 
 > Statut établi par **exécution en WSL2** : `pytest tests/campaign -q` →
 > 11 réussites, 1 échec (W2) ; `pytest --ignore=tests/campaign -q` →
-> 586 réussites. Preuve pré-correctif sur `HEAD` : 9 échecs, 3 réussites.
+> 601 réussites (dont 15 tests d'export/prediction, 2026-12-01). Preuve
+> pré-correctif sur `HEAD` : 9 échecs, 3 réussites.
 
 | # | Correctif attendu | Statut | Preuve dans le code |
 |---|---|---|---|

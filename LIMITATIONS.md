@@ -39,7 +39,8 @@ réseau (W5). Preuve pré-correctif : `pytest tests/campaign -q` sur `HEAD` →
 
 **Preuve mesurée (2026-11-30, WSL2).** Après les correctifs W3/W4/W6 (voir §7),
 `pytest tests/campaign -q` → **11 réussites, 1 échec** (W2 seul) ; les 3 tests
-W1/W5 passent. `pytest --ignore=tests/campaign -q` → **586 réussites, 0 échec**.
+W1/W5 passent. `pytest --ignore=tests/campaign -q` → **601 réussites, 0 échec**
+(586 + 15 tests d'export de modèle et de `predict.py`, mesurés le 2026-12-01).
 Trois runs réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose
 non JSON, coupure réseau, `TypeError` interne).
 
@@ -107,9 +108,10 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 
 ## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
 
-**Statut mesuré le 2026-11-30 (WSL2).** `pytest tests/campaign -q` →
-**11 réussites, 1 échec** (W2). La suite nominale donne **586 réussites,
-0 échec**. W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
+**Statut mesuré le 2026-12-01 (WSL2).** `pytest tests/campaign -q` →
+**11 réussites, 1 échec** (W2). La suite nominale donne **601 réussites,
+0 échec** (586 + 15 tests d'export de modèle et de `predict.py`).
+W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30
 
@@ -138,4 +140,23 @@ Le test W2 échoue désormais sur la **perte de mises à jour** (`len(data) == 1
 au lieu de 30), plus sur une exception de décodage : les correctifs W3/W4 ne
 masquent pas le défaut, ils le laissent apparaître tel qu'il est. Un verrou
 autour de `_load` + `_save` reste la correction attendue.
+
+## 8. Export du modèle et prédiction — limites réelles
+
+Le modèle final est désormais persisté (`model.joblib` + `model_card.json`) et
+rejouable par `predict.py`. Les limites suivantes sont assumées et documentées :
+
+| # | Limite | Conséquence pratique |
+|---|---|---|
+| 8.1 | **Modèle ajusté sur 75 %** : le `Pipeline` exporté est ajusté sur la partition d'entraînement, jamais ré-entraîné sur 100 % après la mesure du hold-out. Quand le hold-out est ignoré (petit jeu), la partition d'entraînement est le jeu complet. | Les performances en production peuvent différer légèrement de `auc_test` (mesuré sur les 25 % non vus). |
+| 8.2 | **Classe positive = ordre alphabétique** : `LabelEncoder` encode `1` la dernière classe triée. `positive_class` restitue ce libellé ; aucune option `--positive-label`. | Pour `{good, bad}`, la classe positive est `good`. Un choix métier explicite demanderait une nouvelle option. |
+| 8.3 | **Compatibilité liée à scikit-learn** : `model.joblib` est un *pickle* de `Pipeline`. `predict.py` compare `sklearn_version` mais ne peut pas garantir le comportement. | Une version différente produit un **avertissement**, pas un échec. Sécurité : un `.joblib` peut exécuter du code au chargement — n'ouvrir que des fichiers produits par soi-même. |
+| 8.4 | **W2 — état non protégé** : `StateManager` reste un *read-modify-write* sans verrou. | Export et prédiction sont prévus pour un usage **mono-processus** ; des runs concurrents sur le même `--store-dir` peuvent perdre des mises à jour d'état (§7.2). |
+
+L'export est déclenché pour tout run ayant entraîné un modèle (`PASS`,
+`PASS_WITH_RESERVE`, `FAIL`) et **jamais** après un `job_failed`. L'événement
+`executor.model_exported` est émis avant `pipeline.concluded` ; la carte porte
+`model_file`, `model_sha256`, `sklearn_version`, `feature_columns` et
+`positive_class`.
+
 

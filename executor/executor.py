@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+import joblib
+import sklearn
 
 from bus.event_bus import Event, EventBus
 from executor.adapters.sklearn_adapter import SklearnAdapter
@@ -12,6 +16,7 @@ from planner.planner import Plan
 _EVENT_JOB_STARTED = "executor.job_started"
 _EVENT_JOB_COMPLETED = "executor.job_completed"
 _EVENT_JOB_FAILED = "executor.job_failed"
+_EVENT_MODEL_EXPORTED = "executor.model_exported"
 
 # Tools that are handled by the sklearn adapter
 _SKLEARN_TOOLS = {"sklearn", "pandas", "pandas_profiling", "memory"}
@@ -96,6 +101,42 @@ class Executor:
     def evaluate_holdout(self) -> dict:
         """Delegate the one final hold-out measurement to the selected adapter."""
         return self._adapter.evaluate_holdout()
+
+    def export_model(self, pipeline_id: str, dest_dir: str | Path) -> dict:
+        """Persist the fitted final Pipeline as ``model.joblib`` and trace it.
+
+        Returns the model-card fields describing the artifact (file name, hash,
+        size, sklearn version, input schema, positive class). The event carries
+        the persisted path; it is published here — before ``pipeline.concluded``
+        — so the export is part of the run trace.
+        """
+        dest = Path(dest_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+        model_path = dest / "model.joblib"
+
+        final_pipeline = self._adapter.final_estimator()
+        joblib.dump(final_pipeline, model_path)
+
+        digest = hashlib.sha256(model_path.read_bytes()).hexdigest()
+        size_bytes = model_path.stat().st_size
+        self._bus.publish(Event(
+            type=_EVENT_MODEL_EXPORTED,
+            source="executor",
+            payload={
+                "pipeline_id": pipeline_id,
+                "model_file": str(model_path),
+                "sha256": digest,
+                "size_bytes": size_bytes,
+            },
+        ))
+        return {
+            "model_file": model_path.name,
+            "model_sha256": digest,
+            "size_bytes": size_bytes,
+            "sklearn_version": sklearn.__version__,
+            "feature_columns": self._adapter.feature_columns(),
+            "positive_class": self._adapter.positive_class(),
+        }
 
     def _dispatch(self, plan: Plan) -> dict:
         tools_used = {step.tool for step in plan.steps}
