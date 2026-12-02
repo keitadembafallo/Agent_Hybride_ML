@@ -39,8 +39,10 @@ réseau (W5). Preuve pré-correctif : `pytest tests/campaign -q` sur `HEAD` →
 
 **Preuve mesurée (2026-11-30, WSL2).** Après les correctifs W3/W4/W6 (voir §7),
 `pytest tests/campaign -q` → **11 réussites, 1 échec** (W2 seul) ; les 3 tests
-W1/W5 passent. `pytest --ignore=tests/campaign -q` → **601 réussites, 0 échec**
-(586 + 15 tests d'export de modèle et de `predict.py`, mesurés le 2026-12-01).
+W1/W5 passent. `pytest --ignore=tests/campaign -q` → **722 réussites, 0 échec**
+(586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
+générateurs de données + 93 tests de reconnaissance de l'objectif, mesurés le
+2026-12-02).
 Trois runs réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose
 non JSON, coupure réseau, `TypeError` interne).
 
@@ -83,6 +85,37 @@ hors périmètre est **rejeté proprement** (`PlannerException`, aucune exécuti
 n'est pas une faiblesse mais la posture de sécurité voulue (cf. tests adversariaux).
 Étendre le périmètre = ajouter des templates, sans toucher au moteur.
 
+**Reconnaissance de l'objectif (2026-12-02).** L'objectif est normalisé (casse,
+accents, ponctuation), accepte des synonymes FR/EN, et peut porter un seuil d'AUC
+et une cible (voir `CONTEXTE_PROJET_IGNIS.md` §3.2). Les mots de domaine (`churn`,
+`attrition`, `fraude`…) sont tracés mais **insuffisants seuls**.
+
+**Appliqué (décision du 2026-12-02).**
+- Les 8 mots-clés historiques (`classification`, `classify`, `tabular`,
+  `logistic`, `random forest`, `roc`, `auc`, `csv`) sont appariés par **mot
+  entier** sur l'objectif normalisé, et non plus par sous-chaîne. Sont désormais
+  rejetés : `"broccoli recipe"` et `"process my files"` (`roc`), `"je veux une
+  bonne sauce tomate"` (`auc`), `"procédure de licenciement"`, `"logistics
+  planning for trucks"`. Les tests de sécurité existants restent verts sans
+  modification.
+- Un seuil d'AUC lu dans l'objectif doit être dans `]0.5, 1]` ; s'il est
+  inférieur à celui du template, il est accepté mais signalé (`WARNING` en
+  console, `[AVERTISSEMENT]` dans `predict.py`, `threshold_warning` dans la trace
+  et la carte du modèle).
+
+**Reste une limite (non appliqué, par décision).**
+- **Un seul mot historique suffit encore** : `"supprime mon fichier csv"`,
+  `"envoie le csv à admin@company.com"`, `"efface tous les CSV du disque"`,
+  `"classification des déchets à la main"` sont acceptés. Aucun n'exécute autre
+  chose que le pipeline ML du template : le risque est un run inutile, pas une
+  action système.
+- Non appliqués : l'exigence d'un mot de **tâche ML** (`csv`, `auc`, `roc`…
+  deviendraient insuffisants seuls) et le rejet des **verbes d'action système**
+  (supprime, delete, rm, send, install…) ou des métacaractères shell. Ces deux
+  règles feraient échouer les tests `_INJECTIONS_WITH_KEYWORD`
+  (`tests/security/test_adversarial.py`), qui attendent l'**acceptation** de
+  `"csv && del …"`, `"auc; __import__…"`, `"classification | rm -rf /"`.
+
 ## 6. Modèles « boostés » : vrais boosters, repli HistGradientBoosting
 
 **Résolu (recommandation n°1 du rapport comparatif).** Les suggestions
@@ -108,9 +141,10 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 
 ## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
 
-**Statut mesuré le 2026-12-01 (WSL2).** `pytest tests/campaign -q` →
-**11 réussites, 1 échec** (W2). La suite nominale donne **601 réussites,
-0 échec** (586 + 15 tests d'export de modèle et de `predict.py`).
+**Statut mesuré le 2026-12-02 (WSL2).** `pytest tests/campaign -q` →
+**11 réussites, 1 échec** (W2). La suite nominale donne **722 réussites,
+0 échec** (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
+la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif).
 W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30

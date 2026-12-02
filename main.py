@@ -34,6 +34,7 @@ from executor.adapters.sklearn_adapter import (
 from executor.executor import Executor
 from memory.event_store import EventStore
 from memory.state_manager import StateManager
+from planner.objective import ObjectiveError, parse_objective, resolve_target
 from planner.planner import Plan, Planner, PlannerException
 
 
@@ -62,7 +63,12 @@ def _info(msg: str) -> None:
 
 # ── Wire-up ───────────────────────────────────────────────────────────────────
 
-_DEFAULT_TARGET = "Churn"
+class _DefaultTarget(str):
+    """Equal to "Churn", but marks a target that was NOT given explicitly, so an
+    objective-level target ("cible Fraude") can still apply (cli > objectif > défaut)."""
+
+
+_DEFAULT_TARGET = _DefaultTarget("Churn")
 _LLM_KEY_ENV = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
@@ -96,6 +102,23 @@ def _missing_llm_sdk(provider: str) -> str | None:
     if package is None:
         return None
     return None if importlib.util.find_spec(package) is not None else package
+
+
+def _preresolve_target(objective: str, cli_target: str | None) -> str:
+    """Target the adapter is built with, BEFORE planning (cli > objectif > défaut).
+
+    Same pure rule as Planner.plan, which records it in planner.plan_created.  An
+    invalid objective falls back here; planner.plan then rejects it (code 1)
+    before anything runs.
+    """
+    try:
+        objective_target = parse_objective(objective).target
+    except ObjectiveError:
+        objective_target = None
+    value, _source, _conflict = resolve_target(
+        objective_target, cli_target, str(_DEFAULT_TARGET)
+    )
+    return value
 
 
 def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_TARGET):
@@ -178,8 +201,9 @@ def run_pipeline(
             "authorised suggestion catalog (no CSV row values or column names)."
         )
 
+    cli_target = None if isinstance(target, _DefaultTarget) else target
     bus, store, state, planner, evaluator, executor = _build_components(
-        data_path, store_dir, target
+        data_path, store_dir, _preresolve_target(objective, cli_target)
     )
     events_before = len(store.get_all())
 
@@ -188,7 +212,7 @@ def run_pipeline(
     # ── Step 1: Plan ──────────────────────────────────────────────────────────
     _header("Step 1 — Planner")
     try:
-        plan = planner.plan(objective)
+        plan = planner.plan(objective, target=cli_target, default_target=str(_DEFAULT_TARGET))
     except PlannerException as exc:
         _err(f"Planning failed: {exc}")
         return 1
@@ -198,6 +222,19 @@ def run_pipeline(
     _info(f"Steps ({len(plan.steps)})        : {' → '.join(s.id for s in plan.steps)}")
     _info(f"Max LLM calls    : {plan.constraints.max_llm_calls}")
     _info(f"Min AUC threshold: {plan.constraints.min_auc_threshold}")
+    resolution = plan.metadata.get("objective_resolution") or {}
+    if resolution:
+        _info(f"Objective (norm.): {resolution['objective_normalized']}")
+        _info(f"Keywords         : {', '.join(resolution['matched_keywords'])}")
+        _info(f"Threshold source : {resolution['threshold']['source']}")
+        if resolution.get("threshold_warning"):
+            _err(f"WARNING: {resolution['threshold_warning']}")
+        _info(
+            f"Target           : {resolution['target']['value']} "
+            f"(source: {resolution['target']['source']})"
+        )
+        if resolution["target"]["conflict"]:
+            _err(f"WARNING: {resolution['target']['conflict']}")
 
     # ── Step 2: Validate plan ─────────────────────────────────────────────────
     _header("Step 2 — Evaluator: validate_plan")
@@ -466,6 +503,9 @@ def _conclude_with_holdout(
         "llm_calls": llm_calls, "suggestions_appliquees": applied,
         "drift_detected": existing.get("drift_detected"), "seuil": report.threshold,
         "random_state": 42,
+        # Objective as understood by the Planner: raw/normalised text, keywords,
+        # threshold and target with their source (None for hand-built plans).
+        "objective_resolution": plan.metadata.get("objective_resolution"),
     }
     if export is not None:
         card.update({
@@ -799,7 +839,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "objective",
-        help='Pipeline objective, e.g. "pipeline churn CSV classification"',
+        help=(
+            'Pipeline objective, e.g. "pipeline churn CSV classification". '
+            "Case, accents and punctuation are ignored. Needs an ML task word "
+            "(classification, classer, prédire, predict, binaire, csv, auc...); "
+            "domain words (churn, attrition, fraude...) are not sufficient alone. "
+            'May carry an AUC threshold in ]0.5, 1] ("AUC minimum 0,8", '
+            '"seuil 0.9") replacing the template one (0.75; a lower value prints '
+            'a WARNING), and a target column '
+            '("cible Fraude", "target: Fraude"). Unrecognised objective: exit code 1'
+        ),
     )
     parser.add_argument(
         "--data",
@@ -817,7 +866,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--target",
         default=_DEFAULT_TARGET,
         metavar="NAME",
-        help="Name of the binary target column (default: Churn)",
+        help=(
+            "Name of the binary target column (default: Churn). Priority: "
+            "--target > target read in the objective > Churn; on conflict "
+            "--target wins and a WARNING is printed"
+        ),
     )
     parser.add_argument(
         "--llm",

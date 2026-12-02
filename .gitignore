@@ -15,3 +15,4 @@ __pycache__/
 runs/export_check*/
 runs/w1_w5_proofs/
 runs/seed_check/
+runs/objective_check/

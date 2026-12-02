@@ -71,6 +71,10 @@ def _print_status(card: dict) -> None:
     )
     if verdict in ("PASS_WITH_RESERVE", "FAIL") or recommendation == "non_exploitable":
         _warn(UNEXPLOITABLE_WARNING)
+    # Cards written before objective parsing have no objective_resolution.
+    threshold_warning = (card.get("objective_resolution") or {}).get("threshold_warning")
+    if threshold_warning:
+        _warn(threshold_warning)
     print(flush=True)
 
 

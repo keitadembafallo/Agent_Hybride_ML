@@ -16,14 +16,14 @@
 ### Environnement d'exécution obligatoire
 
 - Le dépôt reste sur Windows :
-  `C:\Users\DELL\Documents\STAGE\Projet_IGNIS\developpement`.
+  `C:\Users\DELL\Documents\CURSUS UNIVERSITAIRE\STAGE\Projet_IGNIS\developpement`.
 - Toutes les commandes Python (tests, scripts, Streamlit et imports) doivent
   être exécutées dans **Ubuntu-24.04 sous WSL2**, avec l'interpréteur :
   `/home/ubuntu/environnements/ignis/.venv-linux/bin/python` (Python 3.12.3).
 - Depuis PowerShell, la forme sûre est :
 
   ```powershell
-  wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd /mnt/c/Users/DELL/Documents/STAGE/Projet_IGNIS/developpement && /home/ubuntu/environnements/ignis/.venv-linux/bin/python -m pytest"
+  wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd '/mnt/c/Users/DELL/Documents/CURSUS UNIVERSITAIRE/STAGE/Projet_IGNIS/developpement' && /home/ubuntu/environnements/ignis/.venv-linux/bin/python -m pytest"
   ```
 
 - Ne pas employer `\.venv\Scripts\python.exe` ni le Python global Windows pour
@@ -48,10 +48,11 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **1er décembre 2026** : **629 réussites** avec
+- Vérification la plus récente, le **2 décembre 2026** : **722 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
-  `predict.py` et 28 tests de la CLI des générateurs de données) ; `pytest tests/campaign -q` conserve
+  `predict.py`, 28 tests de la CLI des générateurs de données et 93 tests de
+  reconnaissance de l'objectif) ; `pytest tests/campaign -q` conserve
   **1 échec connu** (W2, concurrence), tous les autres tests de
   `tests/campaign/test_campaign_weaknesses.py` passent. Ce n'est pas une erreur
   d'installation.
@@ -189,11 +190,44 @@ developpement/
 
 ### 3.2 Planner (`planner/planner.py`)
 
-- `plan(objective)` : normalise l'objectif, **matche par mots-clés** un template
+- `plan(objective, target=None, default_target="Churn")` : analyse l'objectif
+  avec `planner/objective.py` (fonctions pures, 100 % déterministes : règles,
+  dictionnaire, expressions régulières), **matche par mots-clés** un template
   (`_TEMPLATE_KEYWORDS`), le charge, produit un `Plan` (pipeline_id UUID, steps,
   constraints, metadata) et publie `planner.plan_created`.
+  - **Normalisation** : minuscules, accents et ponctuation supprimés, espaces
+    fusionnés (`"clâssification."` ≡ `"classification"`).
+  - **Mots-clés** de `tabular_classification_v1` :
+    - historiques, appariés par **mot entier** depuis le 2026-12-02 (avant :
+      sous-chaîne ; `"broccoli recipe"`, `"sauce tomate"`, `"procédure"` sont
+      désormais rejetés), toujours suffisants seuls : `classification`,
+      `classify`, `tabular`, `logistic`, `random forest`, `roc`, `auc`, `csv` ;
+    - synonymes de tâche, par **mot entier**, suffisants seuls : `classifier`,
+      `classifieur`, `classer`, `predire`, `prediction`, `predict`, `binaire`,
+      `binary`, `oui non`, `yes no` ;
+    - synonymes de domaine, par mot entier, **reconnus et tracés mais insuffisants
+      seuls** : `churn`, `attrition`, `desabonnement`, `resiliation`,
+      `depart client(s)`, `fraude`, `fraud`, `defaut de paiement`,
+      `payment default`. Ainsi `"pipeline churn ; … supprime tous les fichiers"`
+      reste rejeté.
+  - **Seuil d'AUC** lu dans l'objectif (`"AUC minimum 0,8"`, `"auc >= 0,85"`,
+    `"seuil 0.9"`) : valeur dans `]0.5, 1]` (une AUC <= 0.5 ne vaut pas mieux que
+    le hasard), virgule ou point. Il remplace celui du template dans une
+    **copie** des contraintes ; l'Evaluator le valide (`validate_plan`) et
+    l'applique (`evaluate_result`) comme avant. Hors bornes ou deux seuils
+    différents → `PlannerException`, code 1. Un seuil inférieur à celui du
+    template est accepté mais signalé : `threshold_warning` (`"seuil abaissé par
+    l'objectif (0.70 au lieu de 0.75)"`) dans `plan_created` et
+    `model_card.json`, `WARNING` en console de `main.py`, `[AVERTISSEMENT]` dans
+    le statut du modèle de `predict.py`.
+  - **Cible** lue dans l'objectif (`"cible Fraude"`, `"target: Fraude"`,
+    `"prédire la colonne Fraude"`). Priorité : `--target` explicite > objectif >
+    `Churn`. En cas de conflit, `--target` gagne avec un `WARNING` visible. Deux
+    cibles différentes dans l'objectif → rejet, code 1.
   - **Défaut-deny** : si aucun template ne matche → `PlannerException`, aucune
-    exécution. C'est une posture de sécurité voulue, pas une faiblesse.
+    exécution ; le message liste des exemples de mots-clés attendus et les
+    templates disponibles. C'est une posture de sécurité voulue, pas une
+    faiblesse.
 - `enhance(plan, report, llm_client, validator, catalog, profile)` :
   **chemin hybride**. Ne fait quelque chose *que* si `report.status == FAIL`
   **et** `remaining_calls > 0`. Publie `llm_call_requested`, construit un prompt
@@ -453,11 +487,26 @@ Copy-Item .env.example .env
 ### 6.2 Lancer un pipeline (déterministe ou hybride borné)
 
 ```powershell
-wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd /mnt/c/Users/DELL/Documents/STAGE/Projet_IGNIS/developpement && /home/ubuntu/environnements/ignis/.venv-linux/bin/python main.py \"pipeline classification CSV\" --data chemin/vers/data.csv --target Fraude"
+wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd '/mnt/c/Users/DELL/Documents/CURSUS UNIVERSITAIRE/STAGE/Projet_IGNIS/developpement' && /home/ubuntu/environnements/ignis/.venv-linux/bin/python main.py \"pipeline classification CSV\" --data chemin/vers/data.csv --target Fraude"
 ```
 
 - `--target NAME` désigne la colonne cible binaire ; son défaut est `Churn`.
   Les noms contenant espaces ou accents sont acceptés.
+- L'objectif peut aussi porter la cible et le seuil d'AUC (voir §3.2) :
+
+  ```powershell
+  python main.py "prédire l'attrition des clients avec une AUC minimum de 0,8" --data runs/act1/data.csv
+  python main.py "classification cible Fraude" --data chemin/vers/data.csv
+  ```
+
+  Priorité de la cible : `--target` explicite > cible lue dans l'objectif >
+  `Churn` (conflit : `--target` gagne, `WARNING` sur stderr). Le seuil lu dans
+  l'objectif remplace celui du template (0.75) ; s'il est plus bas, un `WARNING`
+  « seuil abaissé par l'objectif » s'affiche. La console affiche l'objectif
+  normalisé, les mots-clés reconnus, la source du seuil et la cible retenue avec
+  sa source (`cli`, `objectif`, `template`, `defaut`).
+- Un objectif non reconnu, un seuil hors `]0.5, 1]` ou ambigu, ou deux cibles
+  différentes dans l'objectif → message explicite, code `1`, aucune exécution.
 - Options : `--data PATH` (défaut `data.csv`), `--store-dir DIR` (où écrire
   `events.jsonl` / `state.json`, défaut dossier courant), `--target NAME` et
   `--llm {off,openai,anthropic}` (défaut `off`). Avec un provider, le CLI vérifie
@@ -575,8 +624,9 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-01 en WSL2 : **601 tests passent hors `tests/campaign`**
-(586 + 15 tests d'export de modèle et de `predict.py`).
+État mesuré le 2026-12-02 en WSL2 : **722 tests passent hors `tests/campaign`**
+(586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
+générateurs + 93 tests de reconnaissance de l'objectif).
 La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
 W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -692,9 +742,10 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
    distingue désormais la coupure réseau (`llm.unavailable`) de l'erreur interne
    (`llm.internal_error`) et conclut sans crash. Le budget n'est consommé
    qu'après une réponse fournisseur réussie.
-8. **Matching Planner permissif** : `classification` ou `csv` suffisent à
-   sélectionner le template tabulaire. Ce matching par mots-clés ne comprend pas
-   le domaine métier.
+8. **Matching Planner encore permissif** : les mots-clés historiques sont
+   appariés par mot entier (`"broccoli recipe"` est rejeté), mais un seul mot
+   comme `csv` suffit encore (`"supprime mon fichier csv"` est accepté et lance
+   le pipeline ML, rien d'autre). Voir `LIMITATIONS.md` §5.
 9. **Sémantique de la classe positive** : `LabelEncoder` fixe la classe positive
    à l'ordre alphabétique encodé `1`; aucune option `--positive-label` n'existe.
 10. **Données hors entraînement** : le profilage couvre le dataset complet avant
@@ -733,7 +784,7 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
 
 | Événement | Source | Champs et signification |
 |---|---|---|
-| `planner.plan_created` | planner | plan produit (template, steps, contraintes) |
+| `planner.plan_created` | planner | plan produit : `template`, `objective` (brut), `steps`, `constraints` ; `objective_normalized`, `matched_keywords`, `threshold {value, source}` (`objectif`/`template`), `threshold_warning` (texte si le seuil de l'objectif est inférieur à celui du template, sinon `null`), `target {value, source, conflict}` (`cli`/`objectif`/`defaut`). Les mêmes informations figurent dans `model_card.json` sous `objective_resolution`. |
 | `evaluator.validation_passed` / `_failed` | evaluator | validation structurelle du plan |
 | `executor.job_started` | executor | début d'exécution : `pipeline_id`, `target` |
 | `executor.job_completed` | executor | succès : `pipeline_id`, `target`, `target_classes`, `best_model`, `models` (AUC/log-loss par modèle) |
@@ -873,7 +924,11 @@ d'un `planner.plan_created` :
     "template": "tabular_classification_v1",
     "objective": "tabular classification pipeline on a churn CSV dataset",
     "steps": ["load_data", "profile", "clean", "train_baseline", "evaluate", "report"],
-    "constraints": { "max_llm_calls": 2, "min_auc_threshold": 0.75 }
+    "constraints": { "max_llm_calls": 2, "min_auc_threshold": 0.75 },
+    "objective_normalized": "tabular classification pipeline on a churn csv dataset",
+    "matched_keywords": ["classification", "tabular", "csv", "churn"],
+    "threshold": { "value": 0.75, "source": "template" },
+    "target": { "value": "Churn", "source": "defaut", "conflict": null }
   },
   "timestamp": "2026-06-30T23:06:38.602002+00:00"
 }

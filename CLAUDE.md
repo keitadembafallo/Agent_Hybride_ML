@@ -27,13 +27,15 @@ tests/     → unit/ et integration/
 - Tout appel LLM doit être loggé dans la Memory avant traitement
 - Les templates de pipelines sont des fichiers YAML dans planner/templates/
 
-## État des tests (mesuré le 2026-12-01 en WSL2)
+## État des tests (mesuré le 2026-12-02 en WSL2)
 
-- Suite nominale : **629 réussites** mesurées hors `tests/campaign`
+- Suite nominale : **722 réussites** mesurées hors `tests/campaign`
   (`pytest --ignore=tests/campaign -q`), dont 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle
-  (`test_model_export.py`, `test_predict_cli.py`) et 28 tests de la CLI des
-  générateurs (`test_dataset_generators.py`, `--seed`/`--n-rows`/`--out`).
+  (`test_model_export.py`, `test_predict_cli.py`), 28 tests de la CLI des
+  générateurs (`test_dataset_generators.py`, `--seed`/`--n-rows`/`--out`) et
+  93 tests de reconnaissance de l'objectif (`tests/unit/test_objective_parsing.py`,
+  `tests/integration/test_objective_cli.py`).
 - Campagne `tests/campaign` : **12 tests**, dont **1 échec attendu** tant que le
   correctif W2 n'est pas appliqué (mesuré : 1 échec, 11 réussites). Les tests
   W1, W3, W4, W5 et W6 passent.

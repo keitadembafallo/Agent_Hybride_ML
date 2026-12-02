@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import dataclasses
 import json
-import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,6 +9,16 @@ from typing import TYPE_CHECKING
 
 from bus.event_bus import Event, EventBus
 from llm.response_validator import InvalidLLMResponseException
+from planner.objective import (
+    LEGACY_KEYWORDS,
+    SOURCE_OBJECTIVE,
+    SOURCE_TEMPLATE,
+    TASK_KEYWORDS,
+    ObjectiveError,
+    ObjectiveSpec,
+    parse_objective,
+    resolve_target,
+)
 from planner.template_loader import (
     PipelineConstraints,
     PipelineStep,
@@ -23,18 +33,12 @@ if TYPE_CHECKING:
     from llm.response_validator import ResponseValidator
 
 # Keywords that map to a template name.  Order matters: first match wins.
+# Legacy keywords and task synonyms match as whole words (see
+# planner/objective.py); domain synonyms are traced but never sufficient alone.
 _TEMPLATE_KEYWORDS: dict[str, list[str]] = {
-    "tabular_classification_v1": [
-        "classification",
-        "classify",
-        "tabular",
-        "logistic",
-        "random forest",
-        "roc",
-        "auc",
-        "csv",
-    ],
+    "tabular_classification_v1": list(LEGACY_KEYWORDS) + list(TASK_KEYWORDS),
 }
+_DEFAULT_TARGET = "Churn"
 
 _EVENT_PLAN_CREATED = "planner.plan_created"
 _EVENT_LLM_CALL_REQUESTED = "planner.llm_call_requested"
@@ -55,30 +59,33 @@ class Plan:
     metadata: dict = field(default_factory=dict)
 
 
-def _normalize(text: str) -> str:
-    """Lowercase and collapse whitespace for keyword matching."""
-    return re.sub(r"\s+", " ", text.lower().strip())
-
-
-def _match_template(objective: str, templates_dir: Path) -> str:
+def _match_template(spec: ObjectiveSpec, templates_dir: Path) -> str:
     """Return the name of the best matching template or raise PlannerException."""
-    normalized = _normalize(objective)
-
-    if not normalized:
+    if not spec.normalized:
         raise PlannerException(
             "Objective is empty or blank. Please describe what you want to accomplish."
         )
 
-    for template_name, keywords in _TEMPLATE_KEYWORDS.items():
-        if any(kw in normalized for kw in keywords):
+    available = [p.stem for p in list_templates(templates_dir)]
+    if spec.task_matched:
+        for template_name in _TEMPLATE_KEYWORDS:
             # Make sure the template file actually exists
-            available = [p.stem for p in list_templates(templates_dir)]
             if template_name in available:
                 return template_name
 
-    available = [p.stem for p in list_templates(templates_dir)]
+    examples = ", ".join(
+        ["classification", "classer", "prédire", "predict", "binaire", "csv", "auc"]
+    )
+    domain_hint = ""
+    if spec.keywords:
+        domain_hint = (
+            f" Recognised domain words {spec.keywords} are not sufficient alone; "
+            "add an ML task word."
+        )
     raise PlannerException(
-        f"No template matches objective: '{objective}'. "
+        f"No template matches objective: '{spec.raw}'.{domain_hint} "
+        f"Expected keywords (examples): {examples} "
+        "(domain words such as churn, attrition, fraude need a task word). "
         f"Available templates: {available}. "
         "Refine your objective or add a new template."
     )
@@ -278,18 +285,67 @@ class Planner:
 
     # ── Phase-1 deterministic plan ────────────────────────────────────────────
 
-    def plan(self, objective: str) -> Plan:
-        template_name = _match_template(objective, self._templates_dir)
+    def plan(
+        self,
+        objective: str,
+        target: str | None = None,
+        default_target: str = _DEFAULT_TARGET,
+    ) -> Plan:
+        """
+        Build the deterministic plan.  ``target`` is the explicit CLI target
+        (None when not given); it wins over a target read in the objective,
+        which wins over ``default_target``.  A threshold read in the objective
+        replaces the template's one in a copy of the constraints — the
+        Evaluator still validates the plan before anything runs.
+        """
+        try:
+            spec = parse_objective(objective)
+        except ObjectiveError as exc:
+            raise PlannerException(f"Invalid objective '{objective}': {exc}") from exc
+
+        template_name = _match_template(spec, self._templates_dir)
         template: PipelineTemplate = load_template(template_name, self._templates_dir)
+
+        constraints = template.constraints
+        threshold_source = SOURCE_TEMPLATE
+        threshold_warning = None
+        if spec.threshold is not None:
+            template_threshold = constraints.min_auc_threshold
+            constraints = dataclasses.replace(constraints, min_auc_threshold=spec.threshold)
+            threshold_source = SOURCE_OBJECTIVE
+            if spec.threshold < template_threshold:
+                threshold_warning = (
+                    f"seuil abaissé par l'objectif ({spec.threshold:.2f} "
+                    f"au lieu de {template_threshold:.2f})"
+                )
+        target_value, target_source, target_conflict = resolve_target(
+            spec.target, target, default_target
+        )
+        resolution = {
+            "objective_raw": objective,
+            "objective_normalized": spec.normalized,
+            "matched_keywords": spec.keywords,
+            "threshold": {
+                "value": constraints.min_auc_threshold,
+                "source": threshold_source,
+            },
+            "threshold_warning": threshold_warning,
+            "target": {
+                "value": target_value,
+                "source": target_source,
+                "conflict": target_conflict,
+            },
+        }
 
         pipeline_id = str(uuid.uuid4())
         plan = Plan(
             pipeline_id=pipeline_id,
             steps=template.steps,
-            constraints=template.constraints,
+            constraints=constraints,
             metadata={
                 "objective": objective,
                 "template": template_name,
+                "objective_resolution": resolution,
             },
         )
 
@@ -306,6 +362,11 @@ class Planner:
                         "max_llm_calls": plan.constraints.max_llm_calls,
                         "min_auc_threshold": plan.constraints.min_auc_threshold,
                     },
+                    "objective_normalized": resolution["objective_normalized"],
+                    "matched_keywords": resolution["matched_keywords"],
+                    "threshold": resolution["threshold"],
+                    "threshold_warning": resolution["threshold_warning"],
+                    "target": resolution["target"],
                 },
             )
         )
