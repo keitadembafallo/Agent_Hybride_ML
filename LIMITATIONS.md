@@ -184,11 +184,11 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 ## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
 
 **Statut mesuré le 2026-12-02 (WSL2).** `pytest tests/campaign -q` →
-**11 réussites, 1 échec** (W2). La suite nominale donne **905 réussites,
+**11 réussites, 1 échec** (W2). La suite nominale donne **926 réussites,
 0 échec** (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
 la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
 76 tests de classification multi-classes + 97 tests de régression + 10 tests
-d'exclusion de la cible du drift).
+d'exclusion de la cible du drift + 21 tests de `--positive-label`).
 W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30
@@ -227,7 +227,7 @@ rejouable par `predict.py`. Les limites suivantes sont assumées et documentées
 | # | Limite | Conséquence pratique |
 |---|---|---|
 | 8.1 | **Modèle ajusté sur 75 %** : le `Pipeline` exporté est ajusté sur la partition d'entraînement, jamais ré-entraîné sur 100 % après la mesure du hold-out. Quand le hold-out est ignoré (petit jeu), la partition d'entraînement est le jeu complet. | Les performances en production peuvent différer légèrement de `auc_test` (mesuré sur les 25 % non vus). |
-| 8.2 | **Classe positive = ordre alphabétique** (binaire) : `LabelEncoder` encode `1` la dernière classe triée. `positive_class` restitue ce libellé ; aucune option `--positive-label`. En multi-classes, il n'y a pas de `positive_class` : la carte liste `classes` dans l'ordre des colonnes de `predict_proba`, et `predict.py` affiche une probabilité par classe et l'argmax. | Pour `{good, bad}`, la classe positive est `good`. Un choix métier explicite demanderait une nouvelle option. |
+| 8.2 | **Classe positive par défaut = ordre alphabétique** (binaire) : sans option, `LabelEncoder` encode `1` la dernière classe triée. `--positive-label VALEUR` (CLI, binaire seulement, depuis le 2026-12-02) la choisit ; la carte porte alors `positive_class_source: "cli"` (absent = défaut). Pas de lecture dans l'objectif en langage naturel. En multi-classes, il n'y a pas de `positive_class` : la carte liste `classes` dans l'ordre des colonnes de `predict_proba`, et `predict.py` affiche une probabilité par classe et l'argmax. | Pour `{good, bad}`, la classe positive est `good` sauf `--positive-label bad`. L'inversion change le F1 ; l'AUC reste identique à 1 ulp près (ordre de sommation de `roc_auc_score`), la log-loss et les probabilités complémentaires à 1e-9 près (1e-6 pour XGBoost, calcul en float32). La source n'est pas tracée dans les événements. |
 | 8.3 | **Compatibilité liée à scikit-learn** : `model.joblib` est un *pickle* de `Pipeline`. `predict.py` compare `sklearn_version` mais ne peut pas garantir le comportement. | Une version différente produit un **avertissement**, pas un échec. Sécurité : un `.joblib` peut exécuter du code au chargement — n'ouvrir que des fichiers produits par soi-même. |
 | 8.4 | **W2 — état non protégé** : `StateManager` reste un *read-modify-write* sans verrou. | Export et prédiction sont prévus pour un usage **mono-processus** ; des runs concurrents sur le même `--store-dir` peuvent perdre des mises à jour d'état (§7.2). |
 
@@ -235,6 +235,7 @@ L'export est déclenché pour tout run ayant entraîné un modèle (`PASS`,
 `PASS_WITH_RESERVE`, `FAIL`) et **jamais** après un `job_failed`. L'événement
 `executor.model_exported` est émis avant `pipeline.concluded` ; la carte porte
 `model_file`, `model_sha256`, `sklearn_version`, `feature_columns` et
-`positive_class` (binaire) ou `classes` (multi-classes).
+`positive_class` (binaire, plus `positive_class_source` si `--positive-label`
+a été donné) ou `classes` (multi-classes).
 
 

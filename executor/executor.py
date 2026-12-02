@@ -164,6 +164,9 @@ class Executor:
             fields["classes"] = self._adapter.classes()
         else:
             fields["positive_class"] = self._adapter.positive_class()
+            if getattr(self._adapter, "positive_label", None) is not None:
+                # Only when --positive-label was given; absent = default order.
+                fields["positive_class_source"] = "cli"
         return fields
 
     def _dispatch(self, plan: Plan) -> dict:

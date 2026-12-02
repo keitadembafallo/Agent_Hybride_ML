@@ -126,7 +126,10 @@ def _preresolve_target(objective: str, cli_target: str | None) -> str:
     return value
 
 
-def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_TARGET):
+def _build_components(
+    data_path: Path, store_dir: Path, target: str = _DEFAULT_TARGET,
+    positive_label: str | None = None,
+):
     bus = EventBus()
     store = EventStore(path=store_dir / "events.jsonl")
     state = StateManager(path=store_dir / "state.json")
@@ -163,7 +166,9 @@ def _build_components(data_path: Path, store_dir: Path, target: str = _DEFAULT_T
     executor  = Executor(
         bus=bus,
         data_path=data_path,
-        adapter=SklearnAdapter(target_col=target, cv_folds=5),
+        adapter=SklearnAdapter(
+            target_col=target, cv_folds=5, positive_label=positive_label
+        ),
     )
     return bus, store, state, planner, evaluator, executor
 
@@ -177,11 +182,13 @@ def run_pipeline(
     target: str = _DEFAULT_TARGET,
     llm_provider: str = "off",
     llm_client=None,
+    positive_label: str | None = None,
 ) -> int:
     """
     Run the deterministic pipeline, optionally entering the existing correction
     loop after a failed CV report.  ``llm_client`` is test-only dependency
-    injection; the CLI never exposes a simulation option.
+    injection; the CLI never exposes a simulation option.  ``positive_label``
+    (binary only) is the target value encoded as the positive class.
     """
     if llm_provider != "off" and llm_client is None:
         missing_key = _missing_llm_api_key(llm_provider)
@@ -207,8 +214,11 @@ def run_pipeline(
         )
 
     cli_target = None if isinstance(target, _DefaultTarget) else target
+    # The keyword is passed only when the option is given, so callers that
+    # replace _build_components with the historical 3-argument form still work.
     bus, store, state, planner, evaluator, executor = _build_components(
-        data_path, store_dir, _preresolve_target(objective, cli_target)
+        data_path, store_dir, _preresolve_target(objective, cli_target),
+        **({} if positive_label is None else {"positive_label": positive_label}),
     )
     events_before = len(store.get_all())
 
@@ -276,6 +286,13 @@ def run_pipeline(
     for model_name, metrics in models.items():
         marker = " ← best" if model_name == result.data.get("best_model") else ""
         _info(f"  {model_name:25s} AUC={metrics['auc']:.4f}  log-loss={metrics['log_loss']:.4f}{marker}")
+    if positive_label is not None:
+        positive = next(
+            (label for label, code in (result.data.get("target_classes") or {}).items()
+             if code == 1),
+            positive_label,
+        )
+        _info(f"Positive class   : {positive} (source: --positive-label)")
 
     # Persist final execution state
     state.set_pipeline_state(plan.pipeline_id, {
@@ -711,6 +728,8 @@ def _conclude_with_holdout(
         })
         if "positive_class" in export:  # binary: unchanged key and position
             card["positive_class"] = export["positive_class"]
+        if "positive_class_source" in export:  # only with --positive-label
+            card["positive_class_source"] = export["positive_class_source"]
     if multiclass:
         # No positive_class: every class, in predict_proba column order.
         classes = (export or {}).get("classes") or [
@@ -1132,6 +1151,20 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "the suggestion catalog are sent — never CSV rows or column names)"
         ),
     )
+    parser.add_argument(
+        "--positive-label",
+        default=None,
+        metavar="VALUE",
+        help=(
+            "Binary classification only: value of the target column (--target) "
+            "to treat as the positive class, i.e. the class whose probability "
+            "predict.py prints (e.g. --positive-label Fraude; for a 0/1 target, "
+            "--positive-label 0). It must be one of the two values observed in "
+            "the target, otherwise the run stops with exit code 1 before any "
+            "training. Refused (exit code 1) for multi-class and regression. "
+            "Default: the last value in alphabetical order"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -1145,6 +1178,7 @@ def main(argv: list[str] | None = None, *, llm_client=None) -> None:
         target=args.target,
         llm_provider=args.llm,
         llm_client=llm_client,
+        positive_label=args.positive_label,
     )
     sys.exit(code)
 

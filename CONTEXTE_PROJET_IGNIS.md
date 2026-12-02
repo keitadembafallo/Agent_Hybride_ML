@@ -48,12 +48,12 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **2 décembre 2026** : **905 réussites** avec
+- Vérification la plus récente, le **2 décembre 2026** : **926 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 97 tests de régression, 76 tests de classification
   multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
   `predict.py`, 28 tests de la CLI des générateurs de données, 93 tests de
-  reconnaissance de l'objectif et 10 tests d'exclusion de la cible du drift) ; `pytest tests/campaign -q` conserve
+  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift et 21 tests de `--positive-label`) ; `pytest tests/campaign -q` conserve
   **1 échec connu** (W2, concurrence), tous les autres tests de
   `tests/campaign/test_campaign_weaknesses.py` passent. Ce n'est pas une erreur
   d'installation.
@@ -273,7 +273,10 @@ developpement/
   - Nettoyage robuste : `SimpleImputer` (médian/most_frequent), `OneHotEncoder`
     `handle_unknown='ignore'`, `LabelEncoder` sur la cible binaire. `LabelEncoder`
     trie les libellés : la classe encodée `1` est la classe positive ; le mapping
-    est conservé dans `target_classes`. Il n'existe pas d'option `--positive-label`.
+    est conservé dans `target_classes`. En binaire, `--positive-label VALEUR`
+    choisit la classe positive : si c'est la classe encodée `0`, les codes sont
+    inversés juste après `LabelEncoder` (le split reste stratifié sur les codes
+    alphabétiques : mêmes lignes en train et en test).
   - **Séparation et évaluation** : split stratifié 75/25, `random_state=42`.
     Le hold-out est ignoré si une de ses classes contient moins de 10 exemples ;
     la raison est tracée. La CV utilise `StratifiedKFold(5)` et
@@ -618,6 +621,20 @@ wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd '/mnt/c/Users/DELL/Documents/CURSU
   de planifier, annonce les seules données agrégées transmises, puis emploie
   `run_correction_loop` si la CV échoue. Sans clé ou sans SDK, il retourne `1` sans
   lire le CSV ni émettre d'événement de pipeline.
+- `--positive-label VALEUR` (binaire seulement) : valeur de la cible retenue
+  comme classe positive (`--positive-label Fraude` ; cible `0/1` :
+  `--positive-label 0`). Sans l'option, la classe positive reste la dernière
+  dans l'ordre alphabétique et tout est identique à avant (console, carte,
+  trace, `model.joblib`). Une valeur absente de la cible (comparée en texte,
+  sur la colonne `--target` ou lue dans l'objectif) → `job_failed` à l'étape
+  `clean`, avant tout entraînement, message listant les deux valeurs
+  observées, code `1`. En multi-classes ou en régression, l'option est refusée
+  (code `1`). Avec l'option, la console affiche `Positive class   : Fraude
+  (source: --positive-label)`.
+  Effet de l'inversion (mesuré) : AUC identique (à 1 ulp près, ordre de
+  sommation de `roc_auc_score`), log-loss identique (à 1e-9 près ; 1e-6 pour
+  XGBoost, calcul en float32), probabilités = 1 − les anciennes ; **le F1
+  change** (c'est le F1 de la classe choisie).
 - Si la cible est absente, le message cite son nom et la liste des colonnes
   disponibles. Si elle n'a pas exactement deux classes, le message indique le
   nombre trouvé et le support binaire exclusif. Ces deux cas retournent `1`.
@@ -709,7 +726,9 @@ python predict.py --model runs/export_check/model.joblib --input runs/export_che
 charge le `model_card.json` du même dossier, **vérifie le SHA-256** du fichier
 (différence → erreur, code `1`, aucune prédiction), affiche d'abord le statut du
 modèle (verdict, reason, recommandation, AUC CV/test), puis pour chaque ligne
-`P(Yes) = 0.83 → Yes`. La cible n'est pas requise en entrée (ignorée si
+`P(Yes) = 0.83 → Yes` (probabilité de la classe positive de la carte ; si la
+carte porte `positive_class_source`, le statut affiche aussi `Classe positive :
+Fraude (source : option --positive-label)`). La cible n'est pas requise en entrée (ignorée si
 présente) ; une colonne manquante produit une erreur listant les colonnes
 attendues (code `1`) ; les colonnes en trop sont ignorées avec un avertissement ;
 les valeurs manquantes sont laissées au prétraitement.
@@ -728,11 +747,11 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-02 en WSL2 : **905 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-02 en WSL2 : **926 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
 générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
 classification multi-classes + 97 tests de régression + 10 tests d'exclusion de
-la cible du drift).
+la cible du drift + 21 tests de `--positive-label`).
 La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
 W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -773,6 +792,7 @@ Répartition indicative :
 | `integration/test_correction_loop.py` | 16 | conditions d'arrêt |
 | `unit/test_psi.py` / `test_drift_detection.py` | 14 / 12 | dérive |
 | `unit/test_drift_target_exclusion.py` | 10 | cible exclue du drift |
+| `integration/test_positive_label.py` | 21 (collectés) | `--positive-label` : inversion, refus, cible 0/1, cohérence `--target`, `predict.py` |
 | `unit/test_event_bus.py` | 13 | pub/sub |
 | `integration/test_drift_incident.py` / `test_incident_replay.py` | 9 / 9 | scénarios |
 | `integration/test_run_validation.py` / `test_validation_suite.py` | 8 / 8 | banc |
@@ -856,8 +876,12 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
    appariés par mot entier (`"broccoli recipe"` est rejeté), mais un seul mot
    comme `csv` suffit encore (`"supprime mon fichier csv"` est accepté et lance
    le pipeline ML, rien d'autre). Voir `LIMITATIONS.md` §5.
-9. **Sémantique de la classe positive** : `LabelEncoder` fixe la classe positive
-   à l'ordre alphabétique encodé `1`; aucune option `--positive-label` n'existe.
+9. **Sémantique de la classe positive** : par défaut, `LabelEncoder` fixe la
+   classe positive à l'ordre alphabétique (encodée `1`). Depuis le 2026-12-02,
+   `--positive-label VALEUR` (CLI, binaire seulement) permet de la choisir ; la
+   lecture de la classe positive dans l'objectif en langage naturel n'existe
+   pas. La source n'est notée que dans la carte (`positive_class_source`), pas
+   dans les événements (qui portent le mapping inversé via `target_classes`).
 10. **Données hors entraînement** : le profilage couvre le dataset complet avant
     split. Cette limite est distincte de la matrice `X` utilisée par
     l'adaptateur, dont la cible est retirée. La partie drift est réglée : avec
@@ -876,10 +900,11 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
     n'est jamais utilisé pour l'ajustement). Quand le hold-out est ignoré (petit
     jeu), la partition d'entraînement est le jeu complet. Le modèle exporté n'est
     donc pas ré-entraîné sur 100 % des données après la mesure.
-14. **Classe positive = ordre alphabétique** : `LabelEncoder` encode `1` la
-    dernière classe dans l'ordre trié des libellés. `positive_class` restitue ce
-    libellé, mais aucune option `--positive-label` n'existe : pour une cible
-    `{good, bad}`, la classe positive est `good` (et non un choix métier).
+14. **Classe positive par défaut = ordre alphabétique** : sans option,
+    `LabelEncoder` encode `1` la dernière classe dans l'ordre trié des libellés
+    (pour `{good, bad}`, c'est `good`). `--positive-label bad` en fait un choix
+    métier explicite ; le F1 affiché devient alors celui de `bad`, l'AUC et la
+    log-loss ne changent pas.
 15. **Compatibilité liée à scikit-learn** : `model.joblib` est un *pickle* de
     `Pipeline`. Il est relu avec la version installée ; une version différente de
     `sklearn_version` (carte) produit un avertissement, pas une garantie. Un
@@ -921,7 +946,8 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
 | `pipeline.concluded` | orchestrator | clôture : `pipeline_id`, `verdict`, `business_status` (compatibilité replay), `target`, `target_classes`, `reason`, `auc_cv`, `auc_test`, `recommendation`, `llm_calls`, `holdout_skipped`, `holdout_reason`, `best_model`, `gap`. En multi-classes seulement, en plus : `task`, `weak_classes`. |
 
 `target_classes` est le mapping sérialisable `{classe: code}` fourni par
-`LabelEncoder` (codes `0/1` en binaire, où `1` désigne la classe positive ;
+`LabelEncoder` (codes `0/1` en binaire, où `1` désigne la classe positive,
+inversés si `--positive-label` désigne la classe alphabétiquement première ;
 `0..K-1` en multi-classes, sans classe positive ; `null` en régression). Les
 consommateurs de replay et dashboard lisent les événements sans dépendre de ces
 champs ajoutés.
@@ -950,7 +976,7 @@ Une carte réelle contient les champs suivants :
 | `pipeline_id` | identifiant du pipeline. |
 | `verdict`, `reason`, `recommendation` | conclusion métier, sa cause et l'usage recommandé. |
 | `target` | nom de la colonne cible effectivement utilisée. |
-| `target_classes` | mapping `LabelEncoder` classe → `0/1`; `1` est la classe positive, selon l'ordre alphabétique. |
+| `target_classes` | mapping `LabelEncoder` classe → `0/1`; `1` est la classe positive, selon l'ordre alphabétique ou `--positive-label`. |
 | `auc_cv`, `auc_test`, `f1_test`, `logloss_test` | métriques CV et hold-out (`null` si hold-out ignoré). |
 | `train_size`, `test_size`, `holdout_skipped` | tailles réellement évaluées et état du hold-out. |
 | `best_model`, `llm_calls`, `suggestions_appliquees` | modèle retenu et historique de correction. |
@@ -960,6 +986,7 @@ Une carte réelle contient les champs suivants :
 | `sklearn_version` | version de scikit-learn utilisée pour l'entraînement (comparée à celle de l'inférence). |
 | `feature_columns` | schéma d'entrée : liste `{name, kind}` avec `kind ∈ {numeric, categorical}`, dans l'ordre attendu par le `Pipeline`. |
 | `positive_class` | libellé d'origine de la classe encodée `1` (déduit de `target_classes`), utilisé par `predict.py` pour afficher `P(libellé)`. **Binaire seulement** : absent en multi-classes. |
+| `positive_class_source` | **présent seulement si `--positive-label` a été donné**, valeur `"cli"`. Absent = défaut (ordre alphabétique) : une carte sans l'option reste identique octet pour octet. |
 
 **Champs ajoutés en multi-classes seulement** (une carte binaire ne les contient
 pas) : `task` (`multiclass_classification`), `classes` (libellés dans l'ordre des

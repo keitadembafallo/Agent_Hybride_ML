@@ -220,15 +220,28 @@ class SklearnAdapter:
         _cv_results  : dict[model_name → {auc, log_loss, y_true, y_pred_proba}]
     """
 
-    def __init__(self, target_col: str = _DEFAULT_TARGET, cv_folds: int = _CV_FOLDS) -> None:
+    def __init__(
+        self,
+        target_col: str = _DEFAULT_TARGET,
+        cv_folds: int = _CV_FOLDS,
+        positive_label: str | None = None,
+    ) -> None:
         self._target_col = target_col
         self._cv_folds = cv_folds
+        # Binary only: target value to encode as 1 (--positive-label).  None
+        # keeps the LabelEncoder (alphabetical) choice, unchanged.
+        self._positive_label = positive_label
         self._ctx: dict[str, Any] = {}
 
     @property
     def target_col(self) -> str:
         """Configured target name, exposed for trace metadata only."""
         return self._target_col
+
+    @property
+    def positive_label(self) -> str | None:
+        """Positive class requested with --positive-label (None: default)."""
+        return self._positive_label
 
     # ── Public entry point ────────────────────────────────────────────────────
 
@@ -302,6 +315,11 @@ class SklearnAdapter:
             )
 
         task = extra.get("task", TASK_BINARY)
+        if self._positive_label is not None and task != TASK_BINARY:
+            raise SklearnAdapterError(
+                f"--positive-label is only supported for binary classification "
+                f"(task: {task}); remove the option."
+            )
         if task == TASK_REGRESSION:
             self._ctx["_task"] = task
             self._impute_and_encode_regression(df)
@@ -336,13 +354,28 @@ class SklearnAdapter:
             str(label): int(code)
             for code, label in enumerate(le.classes_.tolist())
         }
+        # --positive-label (binary): when the requested value is the one
+        # LabelEncoder encoded 0, swap the codes.  The split below still
+        # stratifies on the alphabetical codes, so the same rows land in train
+        # and test.  Without the option, y_model is y_encoded (unchanged path).
+        y_model = y_encoded
+        if self._positive_label is not None:
+            observed = [str(label) for label in le.classes_.tolist()]
+            if self._positive_label not in observed:
+                raise SklearnAdapterError(
+                    f"--positive-label '{self._positive_label}' is not a value of "
+                    f"target column '{self._target_col}'; observed values: {observed}."
+                )
+            if self._positive_label == observed[0]:
+                y_model = 1 - y_encoded
+                target_classes = {label: 1 - code for label, code in target_classes.items()}
 
         # The hold-out is split before *any* feature preprocessing.  A small
         # test partition is statistically unhelpful and can make metrics
         # undefined, so fall back to CV-only with a traceable reason.
         try:
             X_train, X_test, y_train, y_test = train_test_split(
-                X, y_encoded,
+                X, y_model,
                 test_size=HOLDOUT_TEST_SIZE,
                 stratify=y_encoded,
                 random_state=RANDOM_STATE,
@@ -358,7 +391,7 @@ class SklearnAdapter:
             holdout_skipped = False
             holdout_reason = ""
         except ValueError as exc:
-            X_train, y_train = X, y_encoded
+            X_train, y_train = X, y_model
             X_test, y_test = None, None
             holdout_skipped = True
             holdout_reason = str(exc)
@@ -816,7 +849,8 @@ class SklearnAdapter:
         return [label for label, _code in sorted(mapping.items(), key=lambda kv: kv[1])]
 
     def positive_class(self) -> str | None:
-        """Original label encoded as 1 (LabelEncoder sorted order).
+        """Original label encoded as 1 (LabelEncoder sorted order, or the
+        value given with --positive-label).
 
         ``None`` in multi-class mode: there is no positive class.
         """

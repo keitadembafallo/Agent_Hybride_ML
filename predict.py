@@ -136,6 +136,11 @@ def _print_status(card: dict) -> None:
     print(f"  Recommandation  : {recommendation}")
     if multiclass:
         print(f"  Tâche           : multi-classes ({', '.join(map(str, card.get('classes') or []))})")
+    if card.get("positive_class_source"):  # only cards built with --positive-label
+        print(
+            f"  Classe positive : {card.get('positive_class')} "
+            "(source : option --positive-label)"
+        )
     print(f"  {cv_label}: {'non mesurée' if auc_cv is None else f'{auc_cv:.4f}'}")
     print(
         f"  {test_label}: "
