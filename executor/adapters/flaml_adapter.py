@@ -54,6 +54,14 @@ class FLAMLAdapter(SklearnAdapter):
         self._max_iter = max_iter
 
     def _train(self, extra: dict) -> None:
+        # Multi-class is not wired for FLAML (metric roc_auc is binary; the CLI
+        # never selects this adapter).  Refuse explicitly rather than search on
+        # a wrong metric.
+        if self._ctx.get("_task") == "multiclass":
+            raise SklearnAdapterError(
+                "FLAMLAdapter supports binary classification only; use the "
+                "sklearn adapter for the multi-class template."
+            )
         # Import local : FLAML est une dépendance optionnelle (comme les boosters).
         try:
             from flaml import AutoML

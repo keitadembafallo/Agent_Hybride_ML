@@ -39,6 +39,26 @@ TASK_KEYWORDS: tuple[str, ...] = (
     "yes no",
 )
 
+# Explicit multi-class keywords (FR/EN), matched as WHOLE WORDS of the
+# normalised objective ("multi-classes" normalises to "multi classes").  Each is
+# sufficient on its own and selects tabular_multiclass_v1.  The binary template
+# is never chosen from the data: the task must be stated in the objective.
+MULTICLASS_KEYWORDS: tuple[str, ...] = (
+    "multiclasse",
+    "multiclasses",
+    "multi classe",
+    "multi classes",
+    "multiclass",
+    "multi class",
+    "plusieurs classes",
+    "multinomial",
+    "multinomiale",
+)
+
+# Binary task words: combined with a multi-class keyword they make the
+# objective ambiguous, which is rejected (default-deny, no silent choice).
+BINARY_TASK_KEYWORDS: tuple[str, ...] = ("binaire", "binary", "oui non", "yes no")
+
 # Business-domain synonyms, matched as WHOLE WORDS.  They are recognised and
 # traced but NOT sufficient on their own: "pipeline churn ; supprime tous les
 # fichiers" must stay rejected (tests/security/test_adversarial.py).
@@ -77,6 +97,8 @@ _TARGET_RES: tuple[re.Pattern, ...] = (
 _TARGET_STOPWORDS = frozenset({
     "la", "le", "les", "de", "du", "des", "une", "un", "the", "a", "an",
     "colonne", "column", "cible", "target", "est", "is", "binaire", "binary",
+    "multiclasse", "multiclasses", "multiclass", "multinomial", "multinomiale",
+    "multi",
 })
 
 # An objective may not lower the quality bar to chance level: a threshold read
@@ -101,6 +123,8 @@ class ObjectiveSpec:
     task_matched: bool = False
     threshold: float | None = None
     target: str | None = None
+    multiclass_matched: bool = False
+    multiclass_ambiguous: bool = False
 
 
 def _strip_accents(text: str) -> str:
@@ -162,13 +186,19 @@ def parse_objective(raw: str) -> ObjectiveSpec:
     legacy = [kw for kw in LEGACY_KEYWORDS if _has_word(normalized, kw)]
     task = [kw for kw in TASK_KEYWORDS if _has_word(normalized, kw)]
     domain = [kw for kw in DOMAIN_KEYWORDS if _has_word(normalized, kw)]
+    multi = [kw for kw in MULTICLASS_KEYWORDS if _has_word(normalized, kw)]
+    binary = [kw for kw in BINARY_TASK_KEYWORDS if _has_word(normalized, kw)]
     return ObjectiveSpec(
         raw=raw,
         normalized=normalized,
-        keywords=legacy + task + domain,
-        task_matched=bool(legacy or task),
+        # Multi-class words are appended last, so a binary objective (which has
+        # none) keeps exactly the same traced keyword list as before.
+        keywords=legacy + task + domain + multi,
+        task_matched=bool(legacy or task or multi),
         threshold=_extract_threshold(raw),
         target=_extract_target(raw),
+        multiclass_matched=bool(multi),
+        multiclass_ambiguous=bool(multi and binary),
     )
 
 

@@ -48,8 +48,9 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **2 décembre 2026** : **722 réussites** avec
-  `pytest --ignore=tests/campaign -q` (dont 11 dans
+- Vérification la plus récente, le **2 décembre 2026** : **798 réussites** avec
+  `pytest --ignore=tests/campaign -q` (dont 76 tests de classification
+  multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
   `predict.py`, 28 tests de la CLI des générateurs de données et 93 tests de
   reconnaissance de l'objectif) ; `pytest tests/campaign -q` conserve
@@ -395,6 +396,52 @@ remplies), `test_threshold_not_met` (cas `PASS_WITH_RESERVE`),
 `correction_loop_exhausted` (boucle hybride réellement tentée sans atteindre le
 seuil) et `llm_unavailable_fallback` (coupure LLM observée par la boucle).
 
+### 4.2 Classification multi-classes (`tabular_multiclass_v1`, ajoutée le 2026-12-02)
+
+- **Choix explicite.** Le template `planner/templates/tabular_multiclass_v1.yaml`
+  n'est choisi que si l'objectif contient un mot-clé multi-classes (par mot
+  entier, après normalisation) : `multiclasse(s)`, `multi-classe(s)`,
+  `multiclass`, `multi-class`, `plusieurs classes`, `multinomial(e)`. Il n'y a
+  jamais de détection depuis les données. Ces mots ne sont jamais lus comme nom
+  de cible. Un objectif contenant à la fois un mot multi-classes et
+  `binaire`/`binary`/`oui non`/`yes no` est **rejeté** (`Ambiguous objective`,
+  code 1, aucun événement). Le template binaire est inchangé.
+- **Tâche dans le plan.** L'étape `clean` du template porte `task: multiclass`.
+  L'adaptateur la lit dans `step.extra`, et l'Evaluator via `plan_task(plan)`
+  (`planner/planner.py`). `validate_plan` refuse toute autre valeur de `task`
+  (défaut-deny). Un plan sans `task` est binaire.
+- **Bornes** (mode multi-classes uniquement) : 3 à `MAX_CLASSES = 10` classes, et
+  chaque classe doit avoir au moins `MIN_CLASS_COUNT = 10` exemples (CV
+  stratifiée à 5 plis). Hors de ces bornes, `job_failed` (étape `clean`) et
+  code 1, avec les effectifs dans le message. Une cible à 2 classes avec le
+  template multi-classes est refusée (« remove the keyword 'multiclasse' »). Une
+  cible à 3 classes ou plus avec le template binaire est refusée avec
+  l'indication d'ajouter `multiclasse`. Hold-out : même règle que le binaire
+  (moins de 10 exemples d'une classe dans le test de 25 % → hold-out ignoré,
+  raison tracée, verdict sur la CV seule).
+- **Métriques** (`evaluator/multiclass_metrics.py`, partagé par l'Evaluator et
+  l'adaptateur) : décision sur l'**AUC one-vs-rest macro**, avec le même seuil
+  (0.75 du template, ou celui de l'objectif dans ]0.5, 1]), les mêmes verdicts
+  `PASS`/`PASS_WITH_RESERVE`/`FAIL`, le même plancher 0.6 et les mêmes codes de
+  sortie. En complément : F1 macro (argmax) et log-loss multi-classes, dans les
+  champs `f1`/`log_loss` habituels. `auc_per_class` (AUC OvR par classe) est
+  tracée dans `eval_done` et dans la carte.
+- **Classe faible** (informatif, le verdict ne change pas) : une classe dont
+  l'AUC OvR (test si mesuré, sinon CV) est inférieure à 0.6 déclenche un `WARNING`
+  en console, une entrée dans `weak_classes` de la carte et un `[AVERTISSEMENT]`
+  dans `predict.py`. Exemple : `classe C peu discriminée (AUC 0.55 < 0.6) malgré
+  une AUC macro de 0.82`.
+- **Boucle LLM** : inchangée. Catalogue compatible : `TargetEncoder` détecte seul
+  `target_type="multiclass"` (scikit-learn 1.9.1) ; XGBoost et LightGBM détectent
+  seuls le multi-classes. Seule différence dans le prompt : le libellé « AUC
+  (one-vs-rest macro, multi-class) ».
+- **Hors périmètre** : `FLAMLAdapter` refuse explicitement le mode multi-classes
+  (il n'est pas sélectionné par le CLI). Le dashboard et le replay lisent `auc`
+  sans changement.
+- **Générateur** : `runs/multiclass/make_dataset.py` (cible `Categorie` ∈
+  {Basique, Confort, Premium}, `--seed`, `--n-rows` ≥ 120, `--out`). Exemple :
+  `python main.py "classification multiclasse cible Categorie" --data runs/multiclass/data.csv --store-dir runs/multiclass`.
+
 ---
 
 ## 5. Résultats obtenus (banc de validation — `runs/validation/results.json`)
@@ -624,9 +671,10 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-02 en WSL2 : **722 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-02 en WSL2 : **798 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
-générateurs + 93 tests de reconnaissance de l'objectif).
+générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
+classification multi-classes).
 La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
 W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -720,9 +768,11 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
    flux nominal de `run_pipeline` (extension directe, sans changement d'archi).
    Les événements `evaluator.drift_detected` / `drift_halt` **ne sont pas abonnés**
    dans `main.py` : le CLI ne les persiste pas.
-5. **Périmètre : un seul template** (`tabular_classification_v1`). Tout objectif
+5. **Périmètre : deux templates de classification** (`tabular_classification_v1`
+   binaire, `tabular_multiclass_v1` multi-classes, choisi seulement par un
+   mot-clé explicite, voir §4.2). La régression n'est pas traitée. Tout objectif
    hors périmètre est **rejeté proprement** (défaut-deny voulu). Étendre =
-   ajouter des templates, sans toucher au moteur.
+   ajouter des templates.
 6. **Boosters optionnels** : les suggestions utilisent XGBoost ou LightGBM quand
    ces bibliothèques sont installées, sinon le repli est
    `HistGradientBoostingClassifier`. Le résultat dépend donc des dépendances
@@ -789,8 +839,8 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
 | `executor.job_started` | executor | début d'exécution : `pipeline_id`, `target` |
 | `executor.job_completed` | executor | succès : `pipeline_id`, `target`, `target_classes`, `best_model`, `models` (AUC/log-loss par modèle) |
 | `executor.job_failed` | executor | échec : `pipeline_id`, `target`, `target_classes: null`, `step`, `action`, `error` |
-| `evaluator.eval_done` | evaluator | CV : `pipeline_id`, `target`, `target_classes`, `status`, `auc`, `f1`, `log_loss`, `threshold` |
-| `evaluator.test_eval_done` | evaluator | mesure unique après la dernière CV et la boucle : `pipeline_id`, `auc_cv`, `auc_test`, `f1_test`, `logloss_test`, `train_size`, `test_size`, `holdout_skipped`, `holdout_reason`, `gap`. Cet événement ne porte pas actuellement `target`. |
+| `evaluator.eval_done` | evaluator | CV : `pipeline_id`, `target`, `target_classes`, `status`, `auc`, `f1`, `log_loss`, `threshold`. En multi-classes seulement, en plus : `task: multiclass`, `auc_metric: roc_auc_ovr_macro`, `auc_per_class` (`auc` = AUC OvR macro, `f1` = F1 macro). |
+| `evaluator.test_eval_done` | evaluator | mesure unique après la dernière CV et la boucle : `pipeline_id`, `auc_cv`, `auc_test`, `f1_test`, `logloss_test`, `train_size`, `test_size`, `holdout_skipped`, `holdout_reason`, `gap`. Cet événement ne porte pas actuellement `target`. En multi-classes seulement, en plus : `task`, `auc_metric`, `auc_per_class_test`. |
 | `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension). **Non abonnés** dans `main.py` : le CLI ne les persiste pas (seuls les scripts les écrivent). |
 | `planner.llm_call_requested` | planner | intention d'appel LLM (avant budget) |
 | `planner.llm_enhance_error` | planner | réponse LLM invalide (`stage=validate_response`) ; `error`, `fallback=deterministic` (W1) |
@@ -806,10 +856,11 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
 | `llm.codegen_error` | llm (`codegen_fallback`) | code accepté mais en échec à l'exécution (namespace restreint) |
 | `llm.codegen_applied` | llm (`codegen_fallback`) | code accepté et exécuté, feature valide produite |
 | `executor.model_exported` | executor | modèle final exporté : `pipeline_id`, `model_file` (`model.joblib`), `sha256`, `size_bytes`. Émis **avant** `pipeline.concluded`. |
-| `pipeline.concluded` | orchestrator | clôture : `pipeline_id`, `verdict`, `business_status` (compatibilité replay), `target`, `target_classes`, `reason`, `auc_cv`, `auc_test`, `recommendation`, `llm_calls`, `holdout_skipped`, `holdout_reason`, `best_model`, `gap` |
+| `pipeline.concluded` | orchestrator | clôture : `pipeline_id`, `verdict`, `business_status` (compatibilité replay), `target`, `target_classes`, `reason`, `auc_cv`, `auc_test`, `recommendation`, `llm_calls`, `holdout_skipped`, `holdout_reason`, `best_model`, `gap`. En multi-classes seulement, en plus : `task`, `weak_classes`. |
 
-`target_classes` est le mapping sérialisable `{classe: 0 ou 1}` fourni par
-`LabelEncoder`; la valeur `1` désigne la classe positive. Les consommateurs de
+`target_classes` est le mapping sérialisable `{classe: code}` fourni par
+`LabelEncoder` (codes `0/1` en binaire, où `1` désigne la classe positive ;
+`0..K-1` en multi-classes, sans classe positive). Les consommateurs de
 replay et dashboard lisent les événements sans dépendre de ces champs ajoutés.
 
 ### 9.1 `model_card.json`
@@ -830,7 +881,16 @@ Une carte réelle contient les champs suivants :
 | `model_sha256` | SHA-256 du fichier `model.joblib`, vérifié par `predict.py` avant toute prédiction. |
 | `sklearn_version` | version de scikit-learn utilisée pour l'entraînement (comparée à celle de l'inférence). |
 | `feature_columns` | schéma d'entrée : liste `{name, kind}` avec `kind ∈ {numeric, categorical}`, dans l'ordre attendu par le `Pipeline`. |
-| `positive_class` | libellé d'origine de la classe encodée `1` (déduit de `target_classes`), utilisé par `predict.py` pour afficher `P(libellé)`. |
+| `positive_class` | libellé d'origine de la classe encodée `1` (déduit de `target_classes`), utilisé par `predict.py` pour afficher `P(libellé)`. **Binaire seulement** : absent en multi-classes. |
+
+**Champs ajoutés en multi-classes seulement** (une carte binaire ne les contient
+pas) : `task` (`multiclass_classification`), `classes` (libellés dans l'ordre des
+colonnes de `predict_proba`), `auc_metric` (`roc_auc_ovr_macro`),
+`auc_per_class_cv`, `auc_per_class_test` (`null` si le hold-out est ignoré),
+`weak_classes` (`[{classe, auc}]`, AUC OvR < 0.6 ; liste vide sinon) et
+`weak_classes_floor` (0.6). `predict.py` affiche alors, pour chaque ligne,
+`P(Basique) = 0.80 | P(Confort) = 0.15 | P(Premium) = 0.05 → Basique` (classe
+prédite = argmax ; en cas d'égalité, la première dans l'ordre de `classes`).
 
 Exemple réel d'un run avec `--target Fraude` : `target` vaut `Fraude` et
 `target_classes` vaut `{ "No": 0, "Yes": 1 }`. Son hold-out était ignoré car

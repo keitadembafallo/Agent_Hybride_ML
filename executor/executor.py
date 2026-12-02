@@ -129,14 +129,20 @@ class Executor:
                 "size_bytes": size_bytes,
             },
         ))
-        return {
+        fields = {
             "model_file": model_path.name,
             "model_sha256": digest,
             "size_bytes": size_bytes,
             "sklearn_version": sklearn.__version__,
             "feature_columns": self._adapter.feature_columns(),
-            "positive_class": self._adapter.positive_class(),
         }
+        if getattr(self._adapter, "task", "binary") == "multiclass":
+            # No positive class in multi-class: the card lists every class in
+            # predict_proba column order instead.
+            fields["classes"] = self._adapter.classes()
+        else:
+            fields["positive_class"] = self._adapter.positive_class()
+        return fields
 
     def _dispatch(self, plan: Plan) -> dict:
         tools_used = {step.tool for step in plan.steps}

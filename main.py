@@ -27,6 +27,8 @@ if hasattr(sys.stderr, "reconfigure"):
 
 from bus.event_bus import Event, EventBus
 from evaluator.evaluator import EvalReport, EvalStatus, Evaluator
+from evaluator.multiclass_metrics import AUC_METRIC as MULTICLASS_AUC_METRIC
+from evaluator.multiclass_metrics import weak_classes as _weak_classes
 from executor.adapters.sklearn_adapter import (
     SklearnAdapter,
     supported_suggestions,
@@ -35,7 +37,7 @@ from executor.executor import Executor
 from memory.event_store import EventStore
 from memory.state_manager import StateManager
 from planner.objective import ObjectiveError, parse_objective, resolve_target
-from planner.planner import Plan, Planner, PlannerException
+from planner.planner import TASK_MULTICLASS, Plan, Planner, PlannerException
 
 
 # ── Display helpers ───────────────────────────────────────────────────────────
@@ -278,6 +280,12 @@ def run_pipeline(
     _ok(f"AUC      : {report.auc:.4f}  (threshold: {report.threshold})")
     _ok(f"F1       : {report.f1:.4f}")
     _ok(f"Log-loss : {report.log_loss:.4f}")
+    if report.task == TASK_MULTICLASS:
+        _info("Task             : multiclass — AUC one-vs-rest macro, F1 macro")
+        per_class = ", ".join(
+            f"{label}={auc:.4f}" for label, auc in (report.auc_per_class or {}).items()
+        )
+        _info(f"AUC per class (CV): {per_class}")
 
     if llm_provider != "off" and report.status == EvalStatus.FAIL:
         if llm_client is None:
@@ -343,6 +351,8 @@ def run_pipeline(
     )
     if final.holdout_skipped:
         _err("WARNING: hold-out ignoré; verdict fondé sur la CV seule.")
+    for message in _weak_class_messages(final):
+        _err(f"WARNING: {message}")
     if final.verdict in ("PASS_WITH_RESERVE", "FAIL"):
         _info(f"Recommendation  : {final.recommendation}")
         _err(_final_warning(final))
@@ -371,6 +381,18 @@ class FinalVerdict:
     auc_cv: float
     auc_test: float | None
     holdout_skipped: bool
+    # Multi-class only: classes whose one-vs-rest AUC (test if measured, else
+    # CV) is below MIN_USABLE_AUC.  Informative: the verdict is unchanged.
+    weak_classes: tuple = ()
+    weak_macro_auc: float | None = None
+
+
+def _weak_class_messages(final: FinalVerdict) -> list[str]:
+    return [
+        f"classe {w['classe']} peu discriminée (AUC {w['auc']:.2f} < "
+        f"{MIN_USABLE_AUC}) malgré une AUC macro de {final.weak_macro_auc:.2f}"
+        for w in final.weak_classes
+    ]
 
 
 def _final_verdict(
@@ -402,9 +424,20 @@ def _final_verdict(
         recommendation = "utilisable"
     else:
         recommendation = "prudence"
+    weak: tuple = ()
+    weak_macro = None
+    if getattr(report, "task", "binary") == TASK_MULTICLASS:
+        # Same source rule as the usable AUC: test when measured, else CV.
+        if not skipped and holdout.get("auc_per_class_test") is not None:
+            per_class = holdout.get("auc_per_class_test")
+        else:
+            per_class = report.auc_per_class
+        weak = tuple(_weak_classes(per_class, MIN_USABLE_AUC))
+        weak_macro = usable_auc
     return FinalVerdict(
         verdict=verdict, reason=reason, recommendation=recommendation,
         auc_cv=report.auc, auc_test=auc_test, holdout_skipped=skipped,
+        weak_classes=weak, weak_macro_auc=weak_macro,
     )
 
 
@@ -489,6 +522,10 @@ def _conclude_with_holdout(
         "best_model": result_data.get("best_model"),
         "gap": test_event["gap"],
     }
+    multiclass = getattr(report, "task", "binary") == TASK_MULTICLASS
+    if multiclass:  # binary payload unchanged
+        payload["task"] = TASK_MULTICLASS
+        payload["weak_classes"] = list(final.weak_classes)
     bus.publish(Event(type=_EVENT_PIPELINE_CONCLUDED, source="orchestrator", payload=payload))
 
     card = {
@@ -513,7 +550,24 @@ def _conclude_with_holdout(
             "model_sha256": export["model_sha256"],
             "sklearn_version": export["sklearn_version"],
             "feature_columns": export["feature_columns"],
-            "positive_class": export["positive_class"],
+        })
+        if "positive_class" in export:  # binary: unchanged key and position
+            card["positive_class"] = export["positive_class"]
+    if multiclass:
+        # No positive_class: every class, in predict_proba column order.
+        classes = (export or {}).get("classes") or [
+            label for label, _ in sorted(
+                (result_data.get("target_classes") or {}).items(), key=lambda kv: kv[1]
+            )
+        ]
+        card.update({
+            "task": "multiclass_classification",
+            "classes": classes,
+            "auc_metric": MULTICLASS_AUC_METRIC,
+            "auc_per_class_cv": report.auc_per_class,
+            "auc_per_class_test": holdout.get("auc_per_class_test"),
+            "weak_classes": list(final.weak_classes),
+            "weak_classes_floor": MIN_USABLE_AUC,
         })
     if store_dir is not None:
         store_dir.mkdir(parents=True, exist_ok=True)
@@ -847,7 +901,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             'May carry an AUC threshold in ]0.5, 1] ("AUC minimum 0,8", '
             '"seuil 0.9") replacing the template one (0.75; a lower value prints '
             'a WARNING), and a target column '
-            '("cible Fraude", "target: Fraude"). Unrecognised objective: exit code 1'
+            '("cible Fraude", "target: Fraude"). A multi-class target (3 to 10 '
+            'classes) needs an explicit keyword: multiclasse, multi-classes, '
+            'multiclass, "plusieurs classes" (decision metric: one-vs-rest macro '
+            'AUC). Unrecognised or ambiguous objective: exit code 1'
         ),
     )
     parser.add_argument(
@@ -867,7 +924,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=_DEFAULT_TARGET,
         metavar="NAME",
         help=(
-            "Name of the binary target column (default: Churn). Priority: "
+            "Name of the target column, binary or multi-class (default: Churn). Priority: "
             "--target > target read in the objective > Churn; on conflict "
             "--target wins and a WARNING is printed"
         ),

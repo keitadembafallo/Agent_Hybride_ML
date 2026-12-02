@@ -26,6 +26,8 @@ from sklearn.preprocessing import (
 from sklearn.compose import ColumnTransformer
 from sklearn.base import clone
 
+from evaluator.multiclass_metrics import multiclass_metrics, per_class_by_label
+
 # Map action names from templates to methods of this adapter
 _ACTION_REGISTRY: dict[str, str] = {
     "read_csv": "_read_csv",
@@ -75,6 +77,18 @@ _CV_FOLDS = 5
 RANDOM_STATE = 42
 HOLDOUT_TEST_SIZE = 0.25
 MIN_TEST_PER_CLASS = 10
+
+# Multi-class mode (template tabular_multiclass_v1, step ``clean`` carries
+# ``task: multiclass``).  None of these bounds applies to the binary path.
+TASK_BINARY = "binary"
+TASK_MULTICLASS = "multiclass"
+MIN_MULTICLASS = 3
+MAX_CLASSES = 10
+# Smallest class size accepted at all: StratifiedKFold(5) needs every class in
+# every fold, i.e. >= 5 train examples; 10 = 2 x 5 folds keeps a margin.  A class
+# between 10 and ~40 examples is accepted but the hold-out is skipped (fewer
+# than MIN_TEST_PER_CLASS in the 25 % test) — same rule as the binary path.
+MIN_CLASS_COUNT = 10
 
 # ── LLM-suggestion → concrete sklearn operation registry ──────────────────────
 #
@@ -249,6 +263,14 @@ class SklearnAdapter:
                 f"Available columns: {list(df.columns)}"
             )
 
+        task = extra.get("task", TASK_BINARY)
+        if task not in (TASK_BINARY, TASK_MULTICLASS):
+            raise SklearnAdapterError(
+                f"Unknown task '{task}' in step extra. "
+                f"Supported: {[TASK_BINARY, TASK_MULTICLASS]}"
+            )
+        self._ctx["_task"] = task
+
         X = df.drop(columns=[self._target_col])
         y = df[self._target_col]
 
@@ -257,10 +279,14 @@ class SklearnAdapter:
         # For already-integer 0/1 labels it is idempotent (sorted → 0, 1).
         le = LabelEncoder()
         y_encoded = le.fit_transform(y.astype(str))  # cast to str first → safe for all dtypes
-        if len(le.classes_) != 2:
+        if task == TASK_MULTICLASS:
+            self._check_multiclass_target(le, y_encoded)
+        elif len(le.classes_) != 2:
             raise SklearnAdapterError(
                 f"Target column '{self._target_col}' must be binary; found "
-                f"{len(le.classes_)} classes. Only binary classification is supported."
+                f"{len(le.classes_)} classes. Only binary classification is supported "
+                "by this template. For a target with 3 or more classes, add the "
+                "keyword 'multiclasse' (or 'multiclass') to the objective."
             )
         # LabelEncoder assigns codes in sorted class order.  Persisting this
         # mapping makes the positive class (the one encoded as 1) explicit.
@@ -280,7 +306,9 @@ class SklearnAdapter:
                 random_state=RANDOM_STATE,
             )
             test_counts = pd.Series(y_test).value_counts()
-            if len(test_counts) != 2 or int(test_counts.min()) < MIN_TEST_PER_CLASS:
+            expected_classes = 2 if task == TASK_BINARY else len(le.classes_)
+            if (len(test_counts) != expected_classes
+                    or int(test_counts.min()) < MIN_TEST_PER_CLASS):
                 raise ValueError(
                     f"test_class_count_below_{MIN_TEST_PER_CLASS}: "
                     f"{test_counts.to_dict()}"
@@ -347,6 +375,42 @@ class SklearnAdapter:
         self._ctx["_train_indices"] = X_train.index.tolist()
         self._ctx["_test_indices"] = [] if X_test is None else X_test.index.tolist()
         self._ctx["_target_classes"] = target_classes
+
+    def _check_multiclass_target(self, le: LabelEncoder, y_encoded: np.ndarray) -> None:
+        """Bounds of the multi-class mode: 3..MAX_CLASSES classes, each with at
+        least MIN_CLASS_COUNT examples.  Raises SklearnAdapterError otherwise
+        (→ executor.job_failed, CLI exit code 1)."""
+        n_classes = len(le.classes_)
+        if n_classes == 2:
+            raise SklearnAdapterError(
+                f"Target column '{self._target_col}' has 2 classes, but the "
+                "multi-class template needs 3 to "
+                f"{MAX_CLASSES}. For a binary target, remove the keyword "
+                "'multiclasse' from the objective."
+            )
+        if n_classes < MIN_MULTICLASS:
+            raise SklearnAdapterError(
+                f"Target column '{self._target_col}' has {n_classes} class(es); "
+                f"multi-class classification needs {MIN_MULTICLASS} to {MAX_CLASSES}."
+            )
+        if n_classes > MAX_CLASSES:
+            raise SklearnAdapterError(
+                f"Target column '{self._target_col}' has {n_classes} classes; "
+                f"at most {MAX_CLASSES} are supported. Group rare classes or "
+                "choose another target."
+            )
+        counts = {
+            str(label): int(count)
+            for label, count in zip(le.classes_, np.bincount(y_encoded, minlength=n_classes))
+        }
+        rare = {label: c for label, c in counts.items() if c < MIN_CLASS_COUNT}
+        if rare:
+            raise SklearnAdapterError(
+                f"Target column '{self._target_col}': class(es) {rare} have fewer "
+                f"than {MIN_CLASS_COUNT} examples (needed for a {self._cv_folds}-fold "
+                f"stratified CV). Class counts: {counts}. Group rare classes or "
+                "add data."
+            )
 
     def _resolve_preprocessing_enrichments(self) -> tuple[list[tuple[str, Any]], bool]:
         """
@@ -433,6 +497,22 @@ class SklearnAdapter:
                 ("preprocessor", self._ctx["_preprocessor"]),
                 ("model", clf),
             ])
+            if self._ctx.get("_task") == TASK_MULTICLASS:
+                # Full (n, K) probability matrix; one-vs-rest macro AUC.
+                matrix = cross_val_predict(
+                    model_pipeline, X, y, cv=cv, method="predict_proba"
+                )
+                metrics = multiclass_metrics(y, matrix)
+                cv_results[name] = {
+                    "auc": metrics["auc"],
+                    "log_loss": metrics["log_loss"],
+                    "auc_per_class": per_class_by_label(
+                        metrics["auc_per_class"], self._ctx.get("_target_classes")
+                    ),
+                    "y_true": y.tolist(),
+                    "y_pred_proba": matrix.tolist(),
+                }
+                continue
             probas = cross_val_predict(
                 model_pipeline, X, y, cv=cv, method="predict_proba"
             )[:, 1]
@@ -470,6 +550,22 @@ class SklearnAdapter:
             }
 
         final_pipeline = self.final_estimator()
+        if self._ctx.get("_task") == TASK_MULTICLASS:
+            y_test = self._ctx["_y_test"]
+            matrix = final_pipeline.predict_proba(self._ctx["_X_test"])
+            metrics = multiclass_metrics(y_test, matrix)
+            return {
+                "holdout_skipped": False,
+                "holdout_reason": "",
+                "auc_test": metrics["auc"],
+                "f1_test": metrics["f1"],
+                "logloss_test": metrics["log_loss"],
+                "auc_per_class_test": per_class_by_label(
+                    metrics["auc_per_class"], self._ctx.get("_target_classes")
+                ),
+                "train_size": int(len(self._ctx["_y_train"])),
+                "test_size": int(len(y_test)),
+            }
         probas = final_pipeline.predict_proba(self._ctx["_X_test"])[:, 1]
         y_test = self._ctx["_y_test"]
         return {
@@ -510,8 +606,23 @@ class SklearnAdapter:
         """Input schema of the fitted Pipeline: ``[{name, kind}]``."""
         return list(self._ctx.get("_feature_columns", []))
 
+    @property
+    def task(self) -> str:
+        """``binary`` or ``multiclass``, as declared by the executed plan."""
+        return self._ctx.get("_task", TASK_BINARY)
+
+    def classes(self) -> list[str]:
+        """Original labels in encoded order = column order of ``predict_proba``."""
+        mapping = self._ctx.get("_target_classes") or {}
+        return [label for label, _code in sorted(mapping.items(), key=lambda kv: kv[1])]
+
     def positive_class(self) -> str | None:
-        """Original label encoded as 1 (LabelEncoder sorted order)."""
+        """Original label encoded as 1 (LabelEncoder sorted order).
+
+        ``None`` in multi-class mode: there is no positive class.
+        """
+        if self._ctx.get("_task") == TASK_MULTICLASS:
+            return None
         for label, code in (self._ctx.get("_target_classes") or {}).items():
             if code == 1:
                 return label
@@ -531,7 +642,7 @@ class SklearnAdapter:
         else:
             y_true, y_pred_proba = [], []
 
-        return {
+        result = {
             "target": self._target_col,
             "target_classes": self._ctx.get("_target_classes"),
             "y_true": y_true,
@@ -548,3 +659,7 @@ class SklearnAdapter:
             "train_indices": self._ctx.get("_train_indices", []),
             "test_indices": self._ctx.get("_test_indices", []),
         }
+        # Multi-class only: the binary result dict keeps exactly its keys.
+        if self._ctx.get("_task") == TASK_MULTICLASS:
+            result["task"] = TASK_MULTICLASS
+        return result

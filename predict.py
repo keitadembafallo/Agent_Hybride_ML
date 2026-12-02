@@ -24,6 +24,11 @@ import pandas as pd
 import sklearn
 
 UNEXPLOITABLE_WARNING = "modèle non exploitable : ne pas utiliser pour décider."
+MULTICLASS_TASK = "multiclass_classification"
+
+
+def _is_multiclass(card: dict) -> bool:
+    return card.get("task") == MULTICLASS_TASK
 
 
 def _err(msg: str) -> None:
@@ -60,17 +65,31 @@ def _print_status(card: dict) -> None:
     recommendation = card.get("recommendation", "—")
     auc_cv = card.get("auc_cv")
     auc_test = card.get("auc_test")
+    multiclass = _is_multiclass(card)
+    # Multi-class: same lines, the metric name is explicit (one-vs-rest macro).
+    cv_label = "AUC CV (OvR macro)  " if multiclass else "AUC CV          "
+    test_label = "AUC test (OvR macro)" if multiclass else "AUC test        "
     print("Statut du modèle")
     print(f"  Verdict         : {verdict}")
     print(f"  Reason          : {reason}")
     print(f"  Recommandation  : {recommendation}")
-    print(f"  AUC CV          : {'non mesurée' if auc_cv is None else f'{auc_cv:.4f}'}")
+    if multiclass:
+        print(f"  Tâche           : multi-classes ({', '.join(map(str, card.get('classes') or []))})")
+    print(f"  {cv_label}: {'non mesurée' if auc_cv is None else f'{auc_cv:.4f}'}")
     print(
-        "  AUC test        : "
+        f"  {test_label}: "
         + ("non mesurée (hold-out ignoré)" if auc_test is None else f"{auc_test:.4f}")
     )
     if verdict in ("PASS_WITH_RESERVE", "FAIL") or recommendation == "non_exploitable":
         _warn(UNEXPLOITABLE_WARNING)
+    if multiclass and card.get("weak_classes"):
+        macro = auc_cv if auc_test is None else auc_test
+        floor = card.get("weak_classes_floor", 0.6)
+        for weak in card["weak_classes"]:
+            _warn(
+                f"classe {weak['classe']} peu discriminée (AUC {weak['auc']:.2f} < "
+                f"{floor}) malgré une AUC macro de {macro:.2f}"
+            )
     # Cards written before objective parsing have no objective_resolution.
     threshold_warning = (card.get("objective_resolution") or {}).get("threshold_warning")
     if threshold_warning:
@@ -121,6 +140,37 @@ def _class_labels(card: dict) -> tuple[str, str]:
     if positive is None:
         positive = next((label for label, code in mapping.items() if code == 1), "1")
     return str(positive), str(negative if negative is not None else "0")
+
+
+def _predict_multiclass(model_path: Path, card: dict, features: pd.DataFrame) -> int:
+    """One probability per class (card order = predict_proba columns) and the
+    predicted class (arg-max; on a tie, the first class in that order)."""
+    classes = [str(label) for label in (card.get("classes") or [])]
+    if len(classes) < 3:
+        _err("La carte multi-classes ne liste pas ses classes (champ classes).")
+        return 1
+    try:
+        model = joblib.load(model_path)
+        matrix = model.predict_proba(features)
+    except Exception as exc:  # ill-typed values, incompatible artifact, ...
+        _err(f"Prédiction impossible : {type(exc).__name__}: {exc}")
+        return 1
+    if matrix.ndim != 2 or matrix.shape[1] != len(classes):
+        _err(
+            f"Le modèle renvoie {matrix.shape[-1]} colonne(s) de probabilités, "
+            f"la carte liste {len(classes)} classes : {classes}. Aucune prédiction."
+        )
+        return 1
+
+    multiple = len(matrix) > 1
+    for index, row in enumerate(matrix, start=1):
+        predicted = classes[int(row.argmax())]
+        detail = " | ".join(
+            f"P({label}) = {p:.2f}" for label, p in zip(classes, row)
+        )
+        prefix = f"ligne {index} : " if multiple else ""
+        print(f"{prefix}{detail} → {predicted}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -196,6 +246,8 @@ def main(argv: list[str] | None = None) -> int:
         _warn(f"Colonnes ignorées (non attendues par le modèle) : {extra}")
 
     features = frame.loc[:, expected]
+    if _is_multiclass(card):
+        return _predict_multiclass(model_path, card, features)
     positive_label, negative_label = _class_labels(card)
 
     try:

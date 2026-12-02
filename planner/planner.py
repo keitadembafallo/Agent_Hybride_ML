@@ -38,7 +38,27 @@ if TYPE_CHECKING:
 _TEMPLATE_KEYWORDS: dict[str, list[str]] = {
     "tabular_classification_v1": list(LEGACY_KEYWORDS) + list(TASK_KEYWORDS),
 }
+# Selected only when the objective carries an explicit multi-class keyword.
+_MULTICLASS_TEMPLATE = "tabular_multiclass_v1"   # keywords: MULTICLASS_KEYWORDS
 _DEFAULT_TARGET = "Churn"
+
+TASK_BINARY = "binary"
+TASK_MULTICLASS = "multiclass"
+SUPPORTED_TASKS = (TASK_BINARY, TASK_MULTICLASS)
+
+
+def plan_task(plan: "Plan") -> str:
+    """Task declared by the plan's template: ``multiclass`` when a step carries
+    ``task: multiclass`` (tabular_multiclass_v1), ``binary`` otherwise.
+
+    An unknown declared value is returned as-is so that the Evaluator can reject
+    the plan (default-deny) instead of silently treating it as binary.
+    """
+    for step in getattr(plan, "steps", None) or []:
+        extra = getattr(step, "extra", None)
+        if isinstance(extra, dict) and extra.get("task") is not None:
+            return str(extra["task"])
+    return TASK_BINARY
 
 _EVENT_PLAN_CREATED = "planner.plan_created"
 _EVENT_LLM_CALL_REQUESTED = "planner.llm_call_requested"
@@ -67,6 +87,20 @@ def _match_template(spec: ObjectiveSpec, templates_dir: Path) -> str:
         )
 
     available = [p.stem for p in list_templates(templates_dir)]
+    if spec.multiclass_ambiguous:
+        raise PlannerException(
+            f"Ambiguous objective: '{spec.raw}' asks for both a multi-class and a "
+            "binary task. Objectif ambigu : retirez 'binaire' (cible à 3 classes "
+            "ou plus) ou le mot-clé 'multiclasse' (cible à 2 classes)."
+        )
+    if spec.multiclass_matched:
+        if _MULTICLASS_TEMPLATE in available:
+            return _MULTICLASS_TEMPLATE
+        raise PlannerException(
+            f"Multi-class objective '{spec.raw}' but template "
+            f"'{_MULTICLASS_TEMPLATE}' is not available. "
+            f"Available templates: {available}."
+        )
     if spec.task_matched:
         for template_name in _TEMPLATE_KEYWORDS:
             # Make sure the template file actually exists
@@ -205,10 +239,15 @@ class Planner:
                 f"Dataset shape: {shape}, total missing values: {null_total}.\n"
             )
 
+        # Multi-class only: name the decision metric. The binary prompt is
+        # byte-for-byte unchanged.
+        auc_label = "AUC      "
+        if plan_task(plan) == TASK_MULTICLASS:
+            auc_label = "AUC (one-vs-rest macro, multi-class)"
         return (
             "You are an ML pipeline optimizer.\n"
             "A tabular classification pipeline produced these results:\n"
-            f"  AUC      : {eval_report.auc:.4f}  (minimum required: "
+            f"  {auc_label}: {eval_report.auc:.4f}  (minimum required: "
             f"{eval_report.threshold:.4f})\n"
             f"  F1       : {eval_report.f1:.4f}\n"
             f"  Log-loss : {eval_report.log_loss:.4f}\n"

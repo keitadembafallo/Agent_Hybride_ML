@@ -10,7 +10,12 @@ import pandas as pd
 from sklearn.metrics import f1_score, log_loss, roc_auc_score
 
 from bus.event_bus import Event, EventBus
-from planner.planner import Plan
+from evaluator.multiclass_metrics import (
+    AUC_METRIC as _MULTICLASS_AUC_METRIC,
+    multiclass_metrics,
+    per_class_by_label,
+)
+from planner.planner import SUPPORTED_TASKS, TASK_MULTICLASS, Plan, plan_task
 
 _EVENT_VALIDATION_PASSED = "evaluator.validation_passed"
 _EVENT_VALIDATION_FAILED = "evaluator.validation_failed"
@@ -55,6 +60,12 @@ def _validate_plan_structure(plan: Plan) -> list[str]:
             f"min_auc_threshold must be in [0, 1], got {plan.constraints.min_auc_threshold}"
         )
 
+    # Default-deny on the declared task: only binary (no ``task`` key, every
+    # existing plan) and multiclass are executable.
+    task = plan_task(plan)
+    if task not in SUPPORTED_TASKS:
+        errors.append(f"unknown task '{task}', supported: {list(SUPPORTED_TASKS)}")
+
     return errors
 
 
@@ -73,6 +84,9 @@ class EvalReport:
     log_loss: float
     threshold: float
     pipeline_id: str = ""
+    # Multi-class only (defaults keep every binary report unchanged).
+    task: str = "binary"
+    auc_per_class: dict | None = None
 
 
 def _compute_metrics(y_true: list, y_pred_proba: list) -> tuple[float, float, float]:
@@ -358,6 +372,11 @@ class Evaluator:
         y_true = result["y_true"]
         y_pred_proba = result["y_pred_proba"]
 
+        # The task comes from the validated PLAN, never from the result: the
+        # result must match it.
+        if plan_task(plan) == TASK_MULTICLASS:
+            return self._evaluate_multiclass(result, plan, y_true, y_pred_proba)
+
         # Garde-fous d'entrée AVANT sklearn : messages explicites plutôt que
         # des ValueError internes à scikit-learn.
         if len(y_true) != len(y_pred_proba):
@@ -404,6 +423,77 @@ class Evaluator:
         )
         return report
 
+    def _evaluate_multiclass(
+        self, result: dict[str, Any], plan: Plan, y_true: list, y_pred_proba: list
+    ) -> EvalReport:
+        """Multi-class decision: one-vs-rest macro AUC against the same threshold.
+
+        Same PASS/FAIL rule and same eval_done event as the binary path, plus
+        ``task``, ``auc_metric`` and ``auc_per_class`` in the payload.
+        """
+        if len(y_true) != len(y_pred_proba):
+            raise ValueError(
+                "evaluate_result: y_true et y_pred_proba ont des longueurs "
+                f"différentes ({len(y_true)} vs {len(y_pred_proba)})."
+            )
+        labels = set(y_true)
+        if len(labels) < 2:
+            raise ValueError(
+                "evaluate_result: y_true ne contient qu'une seule classe "
+                f"({sorted(labels) if labels else 'aucune'}) ; une cible "
+                "multi-classes en exige au moins trois."
+            )
+        target_classes = result.get("target_classes") or {}
+        expected_k = len(target_classes) if target_classes else None
+        widths = {
+            len(row) if isinstance(row, (list, tuple, np.ndarray)) else None
+            for row in y_pred_proba
+        }
+        if None in widths or len(widths) != 1:
+            raise ValueError(
+                "evaluate_result: le plan est multi-classes mais y_pred_proba "
+                "n'est pas une matrice (une ligne de probabilités par exemple)."
+            )
+        width = widths.pop()
+        if width < 3 or (expected_k is not None and width != expected_k):
+            raise ValueError(
+                "evaluate_result: nombre de colonnes de probabilités incohérent "
+                f"({width}) avec les classes de la cible ({expected_k})."
+            )
+
+        metrics = multiclass_metrics(y_true, y_pred_proba)
+        auc_per_class = per_class_by_label(metrics["auc_per_class"], target_classes)
+        threshold = plan.constraints.min_auc_threshold
+        status = EvalStatus.PASS if metrics["auc"] >= threshold else EvalStatus.FAIL
+        report = EvalReport(
+            status=status,
+            auc=metrics["auc"],
+            f1=metrics["f1"],
+            log_loss=metrics["log_loss"],
+            threshold=threshold,
+            pipeline_id=plan.pipeline_id,
+            task=TASK_MULTICLASS,
+            auc_per_class=auc_per_class,
+        )
+        self._bus.publish(Event(
+            type=_EVENT_EVAL_DONE,
+            source="evaluator",
+            payload={
+                "pipeline_id": plan.pipeline_id,
+                "target": result.get("target"),
+                "target_classes": result.get("target_classes"),
+                "status": status.value,
+                "auc": report.auc,
+                "f1": report.f1,
+                "log_loss": report.log_loss,
+                "threshold": threshold,
+                "task": TASK_MULTICLASS,
+                "auc_metric": _MULTICLASS_AUC_METRIC,
+                "auc_per_class": auc_per_class,
+            },
+        ))
+        return report
+
     def publish_holdout_evaluation(
         self, holdout: dict[str, Any], report: EvalReport
     ) -> dict[str, Any]:
@@ -423,6 +513,11 @@ class Evaluator:
                 else report.auc - holdout["auc_test"]
             ),
         }
+        # Multi-class only (the binary hold-out dict never carries these keys).
+        if report.task == TASK_MULTICLASS:
+            payload["task"] = TASK_MULTICLASS
+            payload["auc_metric"] = _MULTICLASS_AUC_METRIC
+            payload["auc_per_class_test"] = holdout.get("auc_per_class_test")
         self._bus.publish(Event(
             type=_EVENT_TEST_EVAL_DONE, source="evaluator", payload=payload
         ))

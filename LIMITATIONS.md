@@ -78,12 +78,25 @@ explicite de 16 types qui **n'inclut ni** `evaluator.drift_detected` **ni**
 `evaluator.drift_halt`. Une dérive calculée dans le flux nominal serait donc
 **calculée mais non tracée** tant que cet abonnement n'est pas complété.
 
-## 5. Périmètre : un seul template, défaut-deny par conception
+## 5. Périmètre : deux templates de classification, défaut-deny par conception
 
-Le Planner matche un unique template (`tabular_classification_v1`). Tout objectif
-hors périmètre est **rejeté proprement** (`PlannerException`, aucune exécution) — ce
-n'est pas une faiblesse mais la posture de sécurité voulue (cf. tests adversariaux).
-Étendre le périmètre = ajouter des templates, sans toucher au moteur.
+Le Planner matche `tabular_classification_v1` (binaire) ou, **uniquement sur
+mot-clé explicite** (`multiclasse`, `multi-classes`, `multiclass`, `plusieurs
+classes`, `multinomial`…), `tabular_multiclass_v1` (3 à 10 classes, AUC
+one-vs-rest macro ; voir `CONTEXTE_PROJET_IGNIS.md` §4.2). Un objectif qui
+demande à la fois multi-classes et binaire est rejeté comme ambigu. La
+régression n'est pas traitée. Tout objectif hors périmètre est **rejeté
+proprement** (`PlannerException`, aucune exécution) — ce n'est pas une faiblesse
+mais la posture de sécurité voulue (cf. tests adversariaux).
+
+**Limites assumées du multi-classes (2026-12-02).**
+- La moyenne macro peut masquer une classe mal séparée (0.95 / 0.95 / 0.55 →
+  0.82, `PASS`). Le verdict n'en tient pas compte ; la classe est seulement
+  signalée (`weak_classes`, `WARNING`, `[AVERTISSEMENT]` dans `predict.py`) dès
+  que son AUC OvR est < 0.6.
+- Bornes fixes : plus de 10 classes, ou une classe de moins de 10 exemples →
+  refus (code 1), sans regroupement automatique des classes rares.
+- `FLAMLAdapter` refuse le multi-classes (non sélectionné par le CLI).
 
 **Reconnaissance de l'objectif (2026-12-02).** L'objectif est normalisé (casse,
 accents, ponctuation), accepte des synonymes FR/EN, et peut porter un seuil d'AUC
@@ -142,9 +155,10 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 ## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
 
 **Statut mesuré le 2026-12-02 (WSL2).** `pytest tests/campaign -q` →
-**11 réussites, 1 échec** (W2). La suite nominale donne **722 réussites,
+**11 réussites, 1 échec** (W2). La suite nominale donne **798 réussites,
 0 échec** (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
-la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif).
+la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
+76 tests de classification multi-classes).
 W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30
@@ -183,7 +197,7 @@ rejouable par `predict.py`. Les limites suivantes sont assumées et documentées
 | # | Limite | Conséquence pratique |
 |---|---|---|
 | 8.1 | **Modèle ajusté sur 75 %** : le `Pipeline` exporté est ajusté sur la partition d'entraînement, jamais ré-entraîné sur 100 % après la mesure du hold-out. Quand le hold-out est ignoré (petit jeu), la partition d'entraînement est le jeu complet. | Les performances en production peuvent différer légèrement de `auc_test` (mesuré sur les 25 % non vus). |
-| 8.2 | **Classe positive = ordre alphabétique** : `LabelEncoder` encode `1` la dernière classe triée. `positive_class` restitue ce libellé ; aucune option `--positive-label`. | Pour `{good, bad}`, la classe positive est `good`. Un choix métier explicite demanderait une nouvelle option. |
+| 8.2 | **Classe positive = ordre alphabétique** (binaire) : `LabelEncoder` encode `1` la dernière classe triée. `positive_class` restitue ce libellé ; aucune option `--positive-label`. En multi-classes, il n'y a pas de `positive_class` : la carte liste `classes` dans l'ordre des colonnes de `predict_proba`, et `predict.py` affiche une probabilité par classe et l'argmax. | Pour `{good, bad}`, la classe positive est `good`. Un choix métier explicite demanderait une nouvelle option. |
 | 8.3 | **Compatibilité liée à scikit-learn** : `model.joblib` est un *pickle* de `Pipeline`. `predict.py` compare `sklearn_version` mais ne peut pas garantir le comportement. | Une version différente produit un **avertissement**, pas un échec. Sécurité : un `.joblib` peut exécuter du code au chargement — n'ouvrir que des fichiers produits par soi-même. |
 | 8.4 | **W2 — état non protégé** : `StateManager` reste un *read-modify-write* sans verrou. | Export et prédiction sont prévus pour un usage **mono-processus** ; des runs concurrents sur le même `--store-dir` peuvent perdre des mises à jour d'état (§7.2). |
 
@@ -191,6 +205,6 @@ L'export est déclenché pour tout run ayant entraîné un modèle (`PASS`,
 `PASS_WITH_RESERVE`, `FAIL`) et **jamais** après un `job_failed`. L'événement
 `executor.model_exported` est émis avant `pipeline.concluded` ; la carte porte
 `model_file`, `model_sha256`, `sklearn_version`, `feature_columns` et
-`positive_class`.
+`positive_class` (binaire) ou `classes` (multi-classes).
 
 
