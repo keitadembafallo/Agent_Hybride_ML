@@ -78,14 +78,15 @@ explicite de 16 types qui **n'inclut ni** `evaluator.drift_detected` **ni**
 `evaluator.drift_halt`. Une dérive calculée dans le flux nominal serait donc
 **calculée mais non tracée** tant que cet abonnement n'est pas complété.
 
-## 5. Périmètre : deux templates de classification, défaut-deny par conception
+## 5. Périmètre : trois templates (binaire, multi-classes, régression), défaut-deny par conception
 
 Le Planner matche `tabular_classification_v1` (binaire) ou, **uniquement sur
 mot-clé explicite** (`multiclasse`, `multi-classes`, `multiclass`, `plusieurs
 classes`, `multinomial`…), `tabular_multiclass_v1` (3 à 10 classes, AUC
 one-vs-rest macro ; voir `CONTEXTE_PROJET_IGNIS.md` §4.2). Un objectif qui
 demande à la fois multi-classes et binaire est rejeté comme ambigu. La
-régression n'est pas traitée. Tout objectif hors périmètre est **rejeté
+régression a son propre template, lui aussi sur mot-clé explicite (voir
+ci-dessous). Tout objectif hors périmètre est **rejeté
 proprement** (`PlannerException`, aucune exécution) — ce n'est pas une faiblesse
 mais la posture de sécurité voulue (cf. tests adversariaux).
 
@@ -97,6 +98,23 @@ mais la posture de sécurité voulue (cf. tests adversariaux).
 - Bornes fixes : plus de 10 classes, ou une classe de moins de 10 exemples →
   refus (code 1), sans regroupement automatique des classes rares.
 - `FLAMLAdapter` refuse le multi-classes (non sélectionné par le CLI).
+
+**Régression (2026-12-02).** `tabular_regression_v1` est choisi seulement par un
+mot de régression explicite ; R² en métrique de décision (seuil 0.5), RMSE et
+MAE en complément (voir `CONTEXTE_PROJET_IGNIS.md` §4.3). Limites assumées :
+- **Double sens des champs `auc*`** dans les événements de régression (ils
+  portent le R², accompagnés de `metric: "r2"` et de la valeur `r2_*`
+  explicite) ; les codes de reason gardent leur nom (`auc_threshold_met`…).
+- Refus stricts plutôt que corrections : cible non numérique, valeur manquante,
+  10 valeurs distinctes ou moins, moins de 50 lignes → code 1. Pas de
+  transformation de la cible (log, etc.) ni de suppression automatique des
+  lignes incomplètes.
+- `predict.py` signale une prédiction hors de `[min, max]` d'entraînement mais
+  ne la borne pas.
+- `FLAMLAdapter` refuse la régression.
+- `TargetEncoder` (suggestion `target_encoding_high_cardinality`) est construit
+  sans `random_state` (comportement existant, aussi en classification) : son
+  découpage interne n'est pas figé.
 
 **Reconnaissance de l'objectif (2026-12-02).** L'objectif est normalisé (casse,
 accents, ponctuation), accepte des synonymes FR/EN, et peut porter un seuil d'AUC
@@ -155,10 +173,10 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 ## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
 
 **Statut mesuré le 2026-12-02 (WSL2).** `pytest tests/campaign -q` →
-**11 réussites, 1 échec** (W2). La suite nominale donne **798 réussites,
+**11 réussites, 1 échec** (W2). La suite nominale donne **895 réussites,
 0 échec** (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
 la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
-76 tests de classification multi-classes).
+76 tests de classification multi-classes + 97 tests de régression).
 W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30

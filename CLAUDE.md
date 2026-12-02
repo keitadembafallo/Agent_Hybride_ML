@@ -29,8 +29,10 @@ tests/     → unit/ et integration/
 
 ## État des tests (mesuré le 2026-12-02 en WSL2)
 
-- Suite nominale : **798 réussites** mesurées hors `tests/campaign`
-  (`pytest --ignore=tests/campaign -q`), dont 76 tests de classification
+- Suite nominale : **895 réussites** mesurées hors `tests/campaign`
+  (`pytest --ignore=tests/campaign -q`), dont 97 tests de régression
+  (`tests/unit/test_regression.py`, `tests/integration/test_regression_pipeline.py`,
+  `tests/integration/test_regression_generator.py`), 76 tests de classification
   multi-classes (`tests/unit/test_multiclass.py`,
   `tests/integration/test_multiclass_pipeline.py`,
   `tests/integration/test_multiclass_generator.py`), 11 dans

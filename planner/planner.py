@@ -45,6 +45,12 @@ _DEFAULT_TARGET = "Churn"
 TASK_BINARY = "binary"
 TASK_MULTICLASS = "multiclass"
 SUPPORTED_TASKS = (TASK_BINARY, TASK_MULTICLASS)
+# Regression (tabular_regression_v1, step ``clean`` carries ``task: regression``),
+# selected only by an explicit regression keyword.  Decision metric: R².
+TASK_REGRESSION = "regression"
+SUPPORTED_TASKS = SUPPORTED_TASKS + (TASK_REGRESSION,)
+_REGRESSION_TEMPLATE = "tabular_regression_v1"   # keywords: REGRESSION_KEYWORDS
+REGRESSION_METRIC = "r2"
 
 
 def plan_task(plan: "Plan") -> str:
@@ -87,6 +93,21 @@ def _match_template(spec: ObjectiveSpec, templates_dir: Path) -> str:
         )
 
     available = [p.stem for p in list_templates(templates_dir)]
+    if spec.regression_ambiguous:
+        raise PlannerException(
+            f"Ambiguous objective: '{spec.raw}' asks for both a regression and a "
+            "classification task. Objectif ambigu : retirez le mot de "
+            "classification (classification, binaire, multiclasse, AUC...) pour "
+            "prédire une valeur continue, ou le mot 'régression' pour classer."
+        )
+    if spec.regression_matched:
+        if _REGRESSION_TEMPLATE in available:
+            return _REGRESSION_TEMPLATE
+        raise PlannerException(
+            f"Regression objective '{spec.raw}' but template "
+            f"'{_REGRESSION_TEMPLATE}' is not available. "
+            f"Available templates: {available}."
+        )
     if spec.multiclass_ambiguous:
         raise PlannerException(
             f"Ambiguous objective: '{spec.raw}' asks for both a multi-class and a "
@@ -176,6 +197,9 @@ class Planner:
                 "auc": eval_report.auc,
                 "threshold": eval_report.threshold,
                 "remaining_calls": llm_client.remaining_calls(),
+                # Regression only: "auc" carries the decision score (R²).
+                **({"metric": REGRESSION_METRIC, "r2": eval_report.auc}
+                   if plan_task(plan) == TASK_REGRESSION else {}),
             },
         ))
 
@@ -237,6 +261,26 @@ class Planner:
             )
             profile_lines = (
                 f"Dataset shape: {shape}, total missing values: {null_total}.\n"
+            )
+
+        # Regression only: its own metrics (aggregates, never values or column
+        # names).  Classification prompts below are unchanged.
+        if plan_task(plan) == TASK_REGRESSION:
+            return (
+                "You are an ML pipeline optimizer.\n"
+                "A tabular regression pipeline (continuous numeric target) "
+                "produced these results:\n"
+                f"  R² (coefficient of determination): {eval_report.auc:.4f}  "
+                f"(minimum required: {eval_report.threshold:.4f})\n"
+                f"  RMSE (target units): {eval_report.rmse:.4f}\n"
+                f"  MAE  (target units): {eval_report.mae:.4f}\n"
+                f"{profile_lines}\n"
+                "Select transformations from the authorised catalog below that are "
+                "most likely to improve R²:\n"
+                f"{json.dumps(catalog)}\n\n"
+                "Reply with ONLY a valid JSON array of transformation names. "
+                "Example: [\"name_a\", \"name_b\"]\n"
+                "Do not include any explanation or text outside the JSON array."
             )
 
         # Multi-class only: name the decision metric. The binary prompt is
@@ -319,6 +363,10 @@ class Planner:
                 "delta_auc": round(auc_after - auc_before, 6),
                 "threshold": threshold,
                 "passed": auc_after >= threshold,
+                # Regression only: auc_* carry the decision score (R²).
+                **({"metric": REGRESSION_METRIC, "r2_before": auc_before,
+                    "r2_after": auc_after}
+                   if plan_task(plan) == TASK_REGRESSION else {}),
             },
         ))
 
@@ -406,6 +454,9 @@ class Planner:
                     "threshold": resolution["threshold"],
                     "threshold_warning": resolution["threshold_warning"],
                     "target": resolution["target"],
+                    # Regression only: min_auc_threshold holds the R² threshold.
+                    **({"metric": REGRESSION_METRIC}
+                       if plan_task(plan) == TASK_REGRESSION else {}),
                 },
             )
         )

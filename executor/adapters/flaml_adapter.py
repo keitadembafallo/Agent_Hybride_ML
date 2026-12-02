@@ -62,6 +62,11 @@ class FLAMLAdapter(SklearnAdapter):
                 "FLAMLAdapter supports binary classification only; use the "
                 "sklearn adapter for the multi-class template."
             )
+        if self._ctx.get("_task") == "regression":
+            raise SklearnAdapterError(
+                "FLAMLAdapter supports binary classification only; use the "
+                "sklearn adapter for the regression template."
+            )
         # Import local : FLAML est une dépendance optionnelle (comme les boosters).
         try:
             from flaml import AutoML

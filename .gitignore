@@ -18,3 +18,5 @@ runs/seed_check/
 runs/objective_check/
 runs/multiclass/*
 !runs/multiclass/make_dataset.py
+runs/regression/*
+!runs/regression/make_dataset.py

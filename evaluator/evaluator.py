@@ -16,6 +16,9 @@ from evaluator.multiclass_metrics import (
     per_class_by_label,
 )
 from planner.planner import SUPPORTED_TASKS, TASK_MULTICLASS, Plan, plan_task
+from evaluator.regression_metrics import METRIC as _REGRESSION_METRIC
+from evaluator.regression_metrics import regression_metrics
+from planner.planner import TASK_REGRESSION
 
 _EVENT_VALIDATION_PASSED = "evaluator.validation_passed"
 _EVENT_VALIDATION_FAILED = "evaluator.validation_failed"
@@ -87,6 +90,11 @@ class EvalReport:
     # Multi-class only (defaults keep every binary report unchanged).
     task: str = "binary"
     auc_per_class: dict | None = None
+    # Regression only: ``auc`` then carries the decision score (R²), f1 and
+    # log_loss are None, and the explicit metrics are below.
+    r2: float | None = None
+    rmse: float | None = None
+    mae: float | None = None
 
 
 def _compute_metrics(y_true: list, y_pred_proba: list) -> tuple[float, float, float]:
@@ -369,6 +377,9 @@ class Evaluator:
             y_true       : list of ground-truth binary labels (0/1)
             y_pred_proba : list of predicted probabilities for the positive class
         """
+        # Regression plans are decided on R² from ``y_pred`` (no probabilities).
+        if plan_task(plan) == TASK_REGRESSION:
+            return self._evaluate_regression(result, plan)
         y_true = result["y_true"]
         y_pred_proba = result["y_pred_proba"]
 
@@ -421,6 +432,63 @@ class Evaluator:
                 },
             )
         )
+        return report
+
+    def _evaluate_regression(self, result: dict[str, Any], plan: Plan) -> EvalReport:
+        """Regression decision: R² against the plan threshold (min_auc_threshold
+        holds the R² threshold).  Same PASS/FAIL rule and same eval_done event;
+        ``auc`` carries R² for existing readers, with ``metric: r2`` and the
+        explicit ``r2``/``rmse``/``mae``.  f1 and log_loss are None."""
+        if "y_pred" not in result:
+            raise ValueError(
+                "evaluate_result: le plan est une régression mais le résultat ne "
+                "contient pas de prédictions numériques (y_pred)."
+            )
+        y_true, y_pred = result["y_true"], result["y_pred"]
+        if len(y_true) != len(y_pred):
+            raise ValueError(
+                "evaluate_result: y_true et y_pred ont des longueurs "
+                f"différentes ({len(y_true)} vs {len(y_pred)})."
+            )
+        if len(y_true) < 2 or len(set(y_true)) < 2:
+            raise ValueError(
+                "evaluate_result: cible constante ou trop courte ; le R² n'est "
+                "pas défini."
+            )
+        metrics = regression_metrics(y_true, y_pred)
+        threshold = plan.constraints.min_auc_threshold
+        status = EvalStatus.PASS if metrics["r2"] >= threshold else EvalStatus.FAIL
+        report = EvalReport(
+            status=status,
+            auc=metrics["r2"],
+            f1=None,
+            log_loss=None,
+            threshold=threshold,
+            pipeline_id=plan.pipeline_id,
+            task=TASK_REGRESSION,
+            r2=metrics["r2"],
+            rmse=metrics["rmse"],
+            mae=metrics["mae"],
+        )
+        self._bus.publish(Event(
+            type=_EVENT_EVAL_DONE,
+            source="evaluator",
+            payload={
+                "pipeline_id": plan.pipeline_id,
+                "target": result.get("target"),
+                "target_classes": None,
+                "status": status.value,
+                "auc": report.auc,
+                "f1": None,
+                "log_loss": None,
+                "threshold": threshold,
+                "task": TASK_REGRESSION,
+                "metric": _REGRESSION_METRIC,
+                "r2": metrics["r2"],
+                "rmse": metrics["rmse"],
+                "mae": metrics["mae"],
+            },
+        ))
         return report
 
     def _evaluate_multiclass(
@@ -518,6 +586,18 @@ class Evaluator:
             payload["task"] = TASK_MULTICLASS
             payload["auc_metric"] = _MULTICLASS_AUC_METRIC
             payload["auc_per_class_test"] = holdout.get("auc_per_class_test")
+        # Regression only: auc_cv/auc_test/gap carry R²; explicit metrics added.
+        if report.task == TASK_REGRESSION:
+            payload.update({
+                "task": TASK_REGRESSION,
+                "metric": _REGRESSION_METRIC,
+                "r2_cv": report.r2,
+                "r2_test": holdout.get("r2_test"),
+                "rmse_cv": report.rmse,
+                "rmse_test": holdout.get("rmse_test"),
+                "mae_cv": report.mae,
+                "mae_test": holdout.get("mae_test"),
+            })
         self._bus.publish(Event(
             type=_EVENT_TEST_EVAL_DONE, source="evaluator", payload=payload
         ))

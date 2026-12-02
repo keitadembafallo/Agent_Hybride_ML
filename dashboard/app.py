@@ -123,6 +123,19 @@ def _fmt_auc(value: Any) -> str:
     return f"{value:.4f}" if isinstance(value, (int, float)) else "—"
 
 
+# Decision-metric label read from payload["metric"]: "AUC" by default (every
+# classification event), "R²" for a regression run whose "auc" fields carry R².
+_METRIC_LABELS = {"r2": "R²"}
+
+
+def _metric_label(payload: dict[str, Any] | None) -> str:
+    return _METRIC_LABELS.get(str((payload or {}).get("metric") or "auc"), "AUC")
+
+
+def _view_metric_label(view: "PipelineView") -> str:
+    return _metric_label(view.plan)
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Vue agrégée d'un pipeline.
 # ═══════════════════════════════════════════════════════════════════════════
@@ -221,7 +234,7 @@ def build_pipeline_view(
 def short_label(view: PipelineView) -> str:
     """Libellé court pour le sélecteur de la sidebar."""
     return (
-        f"{view.final_status} · AUC {_fmt_auc(view.final_auc)} · "
+        f"{view.final_status} · {_view_metric_label(view)} {_fmt_auc(view.final_auc)} · "
         f"LLM {view.llm_calls} · {view.pipeline_id[:8]}"
     )
 
@@ -268,9 +281,9 @@ def _payload_summary(ev: dict[str, Any]) -> str:
     if etype == "executor.job_failed":
         return f"error={str(p.get('error', ''))[:100]}"
     if etype == "evaluator.eval_done":
-        return f"{p.get('status')} · AUC={_fmt_auc(p.get('auc'))} · seuil={p.get('threshold')}"
+        return f"{p.get('status')} · {_metric_label(p)}={_fmt_auc(p.get('auc'))} · seuil={p.get('threshold')}"
     if etype == "planner.llm_call_requested":
-        return f"AUC={_fmt_auc(p.get('auc'))} · remaining_calls={p.get('remaining_calls')}"
+        return f"{_metric_label(p)}={_fmt_auc(p.get('auc'))} · remaining_calls={p.get('remaining_calls')}"
     if etype == "llm.call_logged":
         return f"{p.get('provider')} · cost=${p.get('estimated_cost_usd')} · resp={p.get('response')}"
     if etype == "llm.suggestions_rejected":
@@ -303,9 +316,9 @@ def render_detail(view: PipelineView) -> None:
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Statut final", view.final_status)
     if isinstance(view.final_auc, (int, float)) and isinstance(view.threshold, (int, float)):
-        c2.metric("AUC finale", _fmt_auc(view.final_auc), f"{view.final_auc - view.threshold:+.4f} vs seuil")
+        c2.metric(f"{_view_metric_label(view)} finale", _fmt_auc(view.final_auc), f"{view.final_auc - view.threshold:+.4f} vs seuil")
     else:
-        c2.metric("AUC finale", _fmt_auc(view.final_auc))
+        c2.metric(f"{_view_metric_label(view)} finale", _fmt_auc(view.final_auc))
     c3.metric("Best model", view.best_model or "—")
     c4.metric("Seuil", f"{view.threshold:.2f}" if isinstance(view.threshold, (int, float)) else "—")
     c5.metric("Appels LLM", view.llm_calls)
@@ -333,7 +346,8 @@ def render_detail(view: PipelineView) -> None:
         st.caption("Pas de planner.plan_created dans la trace.")
 
     # Trajectoire AUC.
-    st.markdown("### Trajectoire de l'AUC")
+    label = _view_metric_label(view)
+    st.markdown("### Trajectoire de l'AUC" if label == "AUC" else f"### Trajectoire du {label}")
     if view.auc_trajectory:
         df_auc = pd.DataFrame(view.auc_trajectory)
         chart_df = df_auc.set_index("étape")[["auc"]].dropna()
@@ -343,7 +357,7 @@ def render_detail(view: PipelineView) -> None:
         if view.threshold is not None:
             st.caption(f"Seuil de réussite : {view.threshold}")
     else:
-        st.caption("Aucun evaluator.eval_done : pas de trajectoire AUC.")
+        st.caption(f"Aucun evaluator.eval_done : pas de trajectoire {_view_metric_label(view)}.")
 
     # Corrections appliquées.
     st.markdown("### Corrections appliquées")

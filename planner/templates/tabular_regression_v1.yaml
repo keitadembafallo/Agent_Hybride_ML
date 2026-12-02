@@ -1,0 +1,31 @@
+name: tabular_regression_v1
+# Regression (continuous numeric target). Selected ONLY by an explicit keyword in
+# the objective (régression, regression, valeur continue, quantitative...).
+# Decision metric: R² (0 = predicting the mean, 1 = perfect); RMSE and MAE are
+# reported in the target unit. The loader's constraint key min_auc_threshold
+# holds the R² threshold here (same verdict logic as the classification templates).
+steps:
+  - id: load_data
+    tool: pandas
+    action: read_csv
+  - id: profile
+    tool: pandas_profiling
+    action: profile
+  - id: clean
+    tool: sklearn
+    action: impute_and_encode
+    task: regression
+  - id: train_baseline
+    tool: sklearn
+    action: train
+    models: [Ridge, RandomForestRegressor]
+  - id: evaluate
+    tool: sklearn
+    action: cross_validate
+    metric: r2
+  - id: report
+    tool: memory
+    action: write_report
+constraints:
+  max_llm_calls: 2
+  min_auc_threshold: 0.5

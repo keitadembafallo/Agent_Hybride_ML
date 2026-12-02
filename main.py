@@ -38,6 +38,9 @@ from memory.event_store import EventStore
 from memory.state_manager import StateManager
 from planner.objective import ObjectiveError, parse_objective, resolve_target
 from planner.planner import TASK_MULTICLASS, Plan, Planner, PlannerException
+from evaluator.regression_metrics import METRIC_LABEL as R2_LABEL
+from evaluator.regression_metrics import MIN_USABLE_R2
+from planner.planner import REGRESSION_METRIC, TASK_REGRESSION, plan_task
 
 
 # ── Display helpers ───────────────────────────────────────────────────────────
@@ -223,7 +226,7 @@ def run_pipeline(
     _ok(f"Pipeline ID      : {plan.pipeline_id}")
     _info(f"Steps ({len(plan.steps)})        : {' → '.join(s.id for s in plan.steps)}")
     _info(f"Max LLM calls    : {plan.constraints.max_llm_calls}")
-    _info(f"Min AUC threshold: {plan.constraints.min_auc_threshold}")
+    _info(f"Min {_metric_label(plan)} threshold: {plan.constraints.min_auc_threshold}")
     resolution = plan.metadata.get("objective_resolution") or {}
     if resolution:
         _info(f"Objective (norm.): {resolution['objective_normalized']}")
@@ -257,6 +260,16 @@ def run_pipeline(
     if not result.success:
         _err(f"Execution failed: {result.error}")
         return 1
+
+    if plan_task(plan) == TASK_REGRESSION:
+        # Regression: own console (R², RMSE, MAE — never "AUC"), same
+        # orchestration (Evaluator, bounded loop, single hold-out, verdict).
+        return _run_regression_tail(
+            bus=bus, store=store, state=state, planner=planner,
+            evaluator=evaluator, executor=executor, plan=plan, result=result,
+            llm_provider=llm_provider, llm_client=llm_client,
+            store_dir=store_dir, t_start=t_start, events_before=events_before,
+        )
 
     models = result.data.get("models", {})
     _ok(f"Execution succeeded  ({len(models)} model(s) trained)")
@@ -365,6 +378,126 @@ def run_pipeline(
     return exit_code_for_verdict(final.verdict)
 
 
+# ── Regression (tabular_regression_v1) ────────────────────────────────────────
+
+def _metric_label(plan) -> str:
+    """Console name of the decision metric: "AUC" for every classification plan
+    (output unchanged), "R²" for a regression plan."""
+    return R2_LABEL if plan_task(plan) == TASK_REGRESSION else "AUC"
+
+
+def _make_llm_client(llm_client, *, state, store, plan, llm_provider, bus):
+    """Same client construction as run_pipeline (real provider or test factory)."""
+    if llm_client is None:
+        from llm.llm_client import LLMClient
+
+        return LLMClient(
+            state=state, store=store, pipeline_id=plan.pipeline_id,
+            max_llm_calls=plan.constraints.max_llm_calls,
+            provider=llm_provider, bus=bus,
+        )
+    if callable(llm_client):
+        llm_client = llm_client(
+            state=state, store=store, pipeline_id=plan.pipeline_id,
+            max_llm_calls=plan.constraints.max_llm_calls,
+            provider=llm_provider, bus=bus,
+        )
+    _info("LLM client injected for this programmatic run.")
+    return llm_client
+
+
+def _fmt_opt(value) -> str:
+    return "non mesuré (hold-out ignoré)" if value is None else f"{value:.4f}"
+
+
+def _run_regression_tail(
+    *, bus, store, state, planner, evaluator, executor, plan, result,
+    llm_provider, llm_client, store_dir, t_start, events_before,
+) -> int:
+    """Steps 3 (report) and 4, bounded correction loop, single hold-out and
+    summary for a regression plan.  Same components, same events and same
+    verdict codes as classification; the console names R², never AUC."""
+    data = result.data
+    models = data.get("models", {})
+    _ok(f"Execution succeeded  ({len(models)} model(s) trained)")
+    for model_name, m in models.items():
+        marker = " ← best" if model_name == data.get("best_model") else ""
+        _info(
+            f"  {model_name:25s} R²={m['r2']:.4f}  RMSE={m['rmse']:.4f}  "
+            f"MAE={m['mae']:.4f}{marker}"
+        )
+    state.set_pipeline_state(plan.pipeline_id, {
+        "status": "completed",
+        "task": TASK_REGRESSION,
+        "metric": REGRESSION_METRIC,
+        "target": data.get("target"),
+        "best_model": data.get("best_model"),
+        "models": {k: {"r2": v["r2"], "rmse": v["rmse"], "mae": v["mae"]}
+                   for k, v in models.items()},
+    })
+
+    _header("Step 4 — Evaluator: evaluate_result")
+    report = evaluator.evaluate_result(data, plan)
+    _ok(f"R²       : {report.r2:.4f}  (threshold: {report.threshold})")
+    _ok(f"RMSE     : {report.rmse:.4f}")
+    _ok(f"MAE      : {report.mae:.4f}")
+    _info("Task             : regression — decision on R² (CV); RMSE/MAE in target units")
+    stats = data.get("target_stats") or {}
+    if stats:
+        _info(
+            f"Target (train)   : min={stats['min']:.4g}  max={stats['max']:.4g}  "
+            f"mean={stats['mean']:.4g}  std={stats['std']:.4g}"
+        )
+
+    if llm_provider != "off" and report.status == EvalStatus.FAIL:
+        from llm.response_validator import ResponseValidator
+
+        llm_client = _make_llm_client(
+            llm_client, state=state, store=store, plan=plan,
+            llm_provider=llm_provider, bus=bus,
+        )
+        catalog = json.loads(
+            (Path(__file__).parent / "llm" / "suggestion_catalog.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        outcome = run_correction_loop(
+            bus=bus, planner=planner, evaluator=evaluator, executor=executor,
+            llm_client=llm_client,
+            validator=ResponseValidator(store=store, pipeline_id=plan.pipeline_id, bus=bus),
+            plan=plan, report=report, result_data=data, catalog=catalog,
+            profile=data.get("profile"), state=state, store_dir=store_dir,
+        )
+        final, result_data, llm_calls = outcome.final, outcome.result_data, outcome.llm_calls
+        last_report = outcome.report
+    else:
+        final = _conclude_with_holdout(
+            bus=bus, evaluator=evaluator, executor=executor, state=state,
+            plan=plan, report=report, result_data=data, llm_calls=0,
+            applied=[], store_dir=store_dir, correction_attempted=False,
+        )
+        result_data, llm_calls, last_report = data, 0, report
+
+    elapsed = time.perf_counter() - t_start
+    _header("Summary")
+    print(f"  [{final.verdict}] reason={final.reason} (métrique de décision : R²)")
+    _info(f"R² CV           : {final.auc_cv:.4f}")
+    _info(f"R² test         : {_fmt_opt(final.auc_test)}")
+    _info(f"RMSE CV / test  : {last_report.rmse:.4f} / {_fmt_opt(final.rmse_test)}")
+    _info(f"MAE  CV / test  : {last_report.mae:.4f} / {_fmt_opt(final.mae_test)}")
+    if final.holdout_skipped:
+        _err("WARNING: hold-out ignoré; verdict fondé sur la CV seule.")
+    if final.verdict in ("PASS_WITH_RESERVE", "FAIL") or final.recommendation == "non_exploitable":
+        _info(f"Recommendation  : {final.recommendation}")
+        _err(_final_warning(final))
+    _info(f"Best model      : {result_data.get('best_model')}")
+    _info(f"LLM calls       : {llm_calls}")
+    _info(f"Events persisted: {len(store.get_all()) - events_before}")
+    _info(f"Elapsed         : {elapsed:.2f}s")
+    print()
+    return exit_code_for_verdict(final.verdict)
+
+
 # ── Résilience LLM (coupure réseau) ───────────────────────────────────────────
 
 _EVENT_LLM_UNAVAILABLE = "llm.unavailable"
@@ -385,6 +518,9 @@ class FinalVerdict:
     # CV) is below MIN_USABLE_AUC.  Informative: the verdict is unchanged.
     weak_classes: tuple = ()
     weak_macro_auc: float | None = None
+    # Regression only (auc_cv/auc_test then carry R²).
+    rmse_test: float | None = None
+    mae_test: float | None = None
 
 
 def _weak_class_messages(final: FinalVerdict) -> list[str]:
@@ -417,6 +553,21 @@ def _final_verdict(
     else:
         verdict, reason = "FAIL", "correction_loop_exhausted"
 
+    if getattr(report, "task", "binary") == TASK_REGRESSION:
+        # Same verdict and reasons; floor: R² (test, else CV) <= 0 is not
+        # better than predicting the mean → non_exploitable.
+        usable_r2 = report.auc if skipped else auc_test
+        if usable_r2 is not None and usable_r2 <= MIN_USABLE_R2:
+            recommendation = "non_exploitable"
+        elif verdict == "PASS":
+            recommendation = "utilisable"
+        else:
+            recommendation = "prudence"
+        return FinalVerdict(
+            verdict=verdict, reason=reason, recommendation=recommendation,
+            auc_cv=report.auc, auc_test=auc_test, holdout_skipped=skipped,
+            rmse_test=holdout.get("rmse_test"), mae_test=holdout.get("mae_test"),
+        )
     usable_auc = report.auc if skipped else auc_test
     if usable_auc is not None and usable_auc < MIN_USABLE_AUC:
         recommendation = "non_exploitable"
@@ -526,6 +677,13 @@ def _conclude_with_holdout(
     if multiclass:  # binary payload unchanged
         payload["task"] = TASK_MULTICLASS
         payload["weak_classes"] = list(final.weak_classes)
+    regression = getattr(report, "task", "binary") == TASK_REGRESSION
+    if regression:  # auc_cv/auc_test/gap carry R² here; explicit fields added
+        payload.update({
+            "task": TASK_REGRESSION, "metric": REGRESSION_METRIC,
+            "r2_cv": final.auc_cv, "r2_test": final.auc_test,
+            "rmse_test": final.rmse_test, "mae_test": final.mae_test,
+        })
     bus.publish(Event(type=_EVENT_PIPELINE_CONCLUDED, source="orchestrator", payload=payload))
 
     card = {
@@ -568,6 +726,20 @@ def _conclude_with_holdout(
             "auc_per_class_test": holdout.get("auc_per_class_test"),
             "weak_classes": list(final.weak_classes),
             "weak_classes_floor": MIN_USABLE_AUC,
+        })
+    if regression:
+        # Explicit regression keys only: no AUC/F1/log-loss, no classes.
+        for key in ("target_classes", "auc_cv", "auc_test", "f1_test", "logloss_test"):
+            card.pop(key, None)
+        card.update({
+            "task": "regression",
+            "metric": REGRESSION_METRIC,
+            "r2_cv": final.auc_cv, "r2_test": final.auc_test,
+            "rmse_cv": report.rmse, "rmse_test": final.rmse_test,
+            "mae_cv": report.mae, "mae_test": final.mae_test,
+            "r2_floor_non_exploitable": MIN_USABLE_R2,
+            "target_stats": (export or {}).get("target_stats")
+            or result_data.get("target_stats"),
         })
     if store_dir is not None:
         store_dir.mkdir(parents=True, exist_ok=True)
@@ -823,7 +995,7 @@ def run_correction_loop(
         )
         _info(
             f"[iter {iterations}] applied={sorted(new)} "
-            f"AUC {auc_before:.4f} -> {current_report.auc:.4f} "
+            f"{_metric_label(candidate)} {auc_before:.4f} -> {current_report.auc:.4f} "
             f"(threshold {current_report.threshold}) status={current_report.status.value}"
         )
 
@@ -866,6 +1038,21 @@ def _persist_final_state(
     path (status/best_model/models) plus the evaluation outcome. Merges into any
     existing entry so the LLM budget counter (llm_calls_made) is preserved.
     """
+    if getattr(report, "task", "binary") == TASK_REGRESSION:
+        existing = state.get_pipeline_state(pipeline_id) or {}
+        existing.update({
+            "status": "completed",
+            "best_model": result_data.get("best_model"),
+            "models": {name: {"r2": m["r2"], "rmse": m["rmse"], "mae": m["mae"]}
+                       for name, m in (result_data.get("models") or {}).items()},
+            "eval_status": report.status.value,
+            "metric": REGRESSION_METRIC,
+            "auc": report.auc,          # decision score (R²), as in the events
+            "r2": report.r2, "rmse": report.rmse, "mae": report.mae,
+            "threshold": report.threshold,
+        })
+        state.set_pipeline_state(pipeline_id, existing)
+        return
     models = {
         name: {"auc": m["auc"], "log_loss": m["log_loss"]}
         for name, m in (result_data.get("models") or {}).items()
@@ -904,7 +1091,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             '("cible Fraude", "target: Fraude"). A multi-class target (3 to 10 '
             'classes) needs an explicit keyword: multiclasse, multi-classes, '
             'multiclass, "plusieurs classes" (decision metric: one-vs-rest macro '
-            'AUC). Unrecognised or ambiguous objective: exit code 1'
+            'AUC). A continuous numeric target needs an explicit regression '
+            'keyword: régression, regression, "valeur continue", quantitative '
+            '(decision metric: R², template threshold 0.5, objective threshold '
+            '"R2 minimum 0,6" in ]0, 1]). Unrecognised or ambiguous objective: '
+            'exit code 1'
         ),
     )
     parser.add_argument(

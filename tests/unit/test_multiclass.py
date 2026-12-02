@@ -207,9 +207,9 @@ def test_plan_task_defaults_to_binary_and_ignores_non_dict_extra():
 
 
 def test_validate_plan_rejects_unknown_task(bus):
-    result = Evaluator(bus).validate_plan(_plan(task="regression"))
+    result = Evaluator(bus).validate_plan(_plan(task="clustering"))
     assert not result.passed
-    assert any("unknown task 'regression'" in e for e in result.errors)
+    assert any("unknown task 'clustering'" in e for e in result.errors)
 
 
 @pytest.mark.parametrize("task", [None, TASK_MULTICLASS])
@@ -428,10 +428,10 @@ def test_unknown_task_in_step_is_refused_by_adapter(tmp_path):
     data = _write(tmp_path / "d.csv", np.repeat(["a", "b", "c"], 60))
     steps = [
         PipelineStep(id=s.id, tool=s.tool, action=s.action,
-                     extra={**s.extra, "task": "regression"} if s.id == "clean" else s.extra)
+                     extra={**s.extra, "task": "clustering"} if s.id == "clean" else s.extra)
         for s in _steps()
     ]
-    with pytest.raises(SklearnAdapterError, match="Unknown task 'regression'"):
+    with pytest.raises(SklearnAdapterError, match="Unknown task 'clustering'"):
         SklearnAdapter(target_col="Cible").run_pipeline(steps, data)
 
 

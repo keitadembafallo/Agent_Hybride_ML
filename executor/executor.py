@@ -63,6 +63,24 @@ class Executor:
         try:
             raw = self._dispatch(plan)
             result = Result(pipeline_id=plan.pipeline_id, success=True, data=raw)
+            if raw.get("task") == "regression":
+                # Regression: per-model R²/RMSE/MAE (no AUC, no log-loss).
+                self._bus.publish(Event(
+                    type=_EVENT_JOB_COMPLETED,
+                    source="executor",
+                    payload={
+                        "pipeline_id": plan.pipeline_id,
+                        "target": raw.get("target", self.target_col),
+                        "target_classes": None,
+                        "best_model": raw.get("best_model"),
+                        "metric": "r2",
+                        "models": {
+                            name: {"r2": m["r2"], "rmse": m["rmse"], "mae": m["mae"]}
+                            for name, m in (raw.get("models") or {}).items()
+                        },
+                    },
+                ))
+                return result
             self._bus.publish(Event(
                 type=_EVENT_JOB_COMPLETED,
                 source="executor",
@@ -136,6 +154,10 @@ class Executor:
             "sklearn_version": sklearn.__version__,
             "feature_columns": self._adapter.feature_columns(),
         }
+        if getattr(self._adapter, "task", "binary") == "regression":
+            # Neither positive class nor classes: training-target statistics.
+            fields["target_stats"] = self._adapter.target_stats()
+            return fields
         if getattr(self._adapter, "task", "binary") == "multiclass":
             # No positive class in multi-class: the card lists every class in
             # predict_proba column order instead.

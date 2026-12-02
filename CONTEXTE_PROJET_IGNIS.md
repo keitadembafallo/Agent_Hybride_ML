@@ -48,8 +48,8 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **2 décembre 2026** : **798 réussites** avec
-  `pytest --ignore=tests/campaign -q` (dont 76 tests de classification
+- Vérification la plus récente, le **2 décembre 2026** : **895 réussites** avec
+  `pytest --ignore=tests/campaign -q` (dont 97 tests de régression, 76 tests de classification
   multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
   `predict.py`, 28 tests de la CLI des générateurs de données et 93 tests de
@@ -442,6 +442,63 @@ seuil) et `llm_unavailable_fallback` (coupure LLM observée par la boucle).
   {Basique, Confort, Premium}, `--seed`, `--n-rows` ≥ 120, `--out`). Exemple :
   `python main.py "classification multiclasse cible Categorie" --data runs/multiclass/data.csv --store-dir runs/multiclass`.
 
+### 4.3 Régression (`tabular_regression_v1`, ajoutée le 2026-12-02)
+
+- **Choix explicite.** Le template est choisi seulement si l'objectif contient
+  un mot de régression (mot entier, après normalisation) : `regression`
+  (`régression`), `regresser`, `regressor`, `valeur(s) continue(s)`, `variable
+  continue`, `cible continue`, `quantitative`, `quantitatif`. Les mots génériques
+  (`prédire`, `prediction`, `predict`) sont neutres : seuls, ils choisissent le
+  binaire, comme avant ; avec un mot de régression, la régression. Un mot de
+  régression combiné à un mot explicite de classification (`classification`,
+  `classer`, `binaire`, `binary`, `oui non`, `multiclasse`…, `auc`, `roc`,
+  `logistic`, `logistique`) est **rejeté** (`Ambiguous objective`, code 1,
+  aucun événement).
+- **Régression logistique.** `logistic regression` et `régression logistique`
+  désignent un modèle de classification : ces expressions sont retirées avant
+  la recherche des mots de régression. `"logistic regression on csv"` et
+  `"régression logistique sur le CSV"` gardent exactement leur plan binaire.
+- **Seuil.** Le template fixe R² ≥ **0.5** (la clé YAML `min_auc_threshold`
+  porte ici le seuil de R²). Un seuil lu dans l'objectif (`"R2 minimum 0,6"`,
+  `"R² >= 0.7"`, `"seuil 0.3"`) doit être dans **]0, 1]** ; plus bas que 0.5, il
+  est accepté avec l'avertissement `seuil abaissé par l'objectif`. Sans mot de
+  régression, les bornes AUC ]0.5, 1] restent inchangées.
+- **Cible et bornes** (régression seulement ; refus = `job_failed` à l'étape
+  `clean`, code 1) : cible numérique (une cible texte ou booléenne est refusée,
+  avec le conseil d'utiliser la classification) ; aucune valeur manquante ou
+  infinie ; **plus de 10 valeurs distinctes** (sinon c'est une cible de
+  classification : binaire pour 2 valeurs, multi-classes pour 3 à 10) ; au moins
+  **50 lignes**. Hold-out aléatoire 75/25 (graine 42, sans stratification),
+  ignoré si le test compte moins de **30 lignes** (raison
+  `test_rows_below_30`, verdict sur la CV seule).
+- **Évaluation.** `KFold(5, shuffle=True, random_state=42)`. Modèles de base :
+  `Ridge(alpha=1.0)` et `RandomForestRegressor(100, random_state=42)` ; le
+  meilleur R² de CV est retenu. Métriques (`evaluator/regression_metrics.py`) :
+  **R²** (décision), RMSE et MAE (unité de la cible).
+- **Verdict.** Mêmes verdicts, mêmes codes de sortie et **mêmes codes de
+  reason** (`auc_threshold_met`, `test_threshold_not_met`, … : « métrique de
+  décision au seuil »). Plancher : R² utilisable (test, sinon CV) **≤ 0** (pas
+  mieux que la moyenne) → `non_exploitable`.
+- **Double sens des champs `auc`.** En régression, `auc`, `auc_cv`,
+  `auc_test`, `auc_before`/`auc_after` et `gap` portent le **R²** (score de
+  décision), pour que le code du verdict, le replay et le dashboard restent
+  inchangés. Chaque événement de régression qui porte ces champs porte aussi
+  `metric: "r2"` et la valeur explicite (`r2`, `r2_cv`, `r2_test`,
+  `r2_before`/`r2_after`). La console de `main.py` n'affiche jamais « AUC » en
+  régression ; le résumé indique `reason=auc_threshold_met (métrique de décision
+  : R²)`. Le replay et le dashboard lisent leur libellé dans
+  `payload["metric"]` (« AUC » par défaut, « R² » si `metric = r2`).
+- **Boucle LLM** : inchangée. Les 6 transformations applicables du catalogue
+  ont été vérifiées en régression (`TargetEncoder` détecte seul
+  `target_type="continuous"` ; `xgboost_model` / `lightgbm_model` deviennent
+  XGBRegressor / LGBMRegressor, repli HistGradientBoostingRegressor). Aucune
+  n'est exclue. Le prompt de régression affiche R², RMSE et MAE, sans valeurs ni
+  noms de colonnes.
+- **Hors périmètre.** `FLAMLAdapter` refuse la régression.
+- **Générateur** : `runs/regression/make_dataset.py` (cible `Montant`,
+  `--seed`, `--n-rows` ≥ 120, `--out`). Exemple :
+  `python main.py "régression cible Montant" --data runs/regression/data.csv --store-dir runs/regression`.
+
 ---
 
 ## 5. Résultats obtenus (banc de validation — `runs/validation/results.json`)
@@ -671,10 +728,10 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-02 en WSL2 : **798 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-02 en WSL2 : **895 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
 générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
-classification multi-classes).
+classification multi-classes + 97 tests de régression).
 La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
 W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -768,9 +825,10 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
    flux nominal de `run_pipeline` (extension directe, sans changement d'archi).
    Les événements `evaluator.drift_detected` / `drift_halt` **ne sont pas abonnés**
    dans `main.py` : le CLI ne les persiste pas.
-5. **Périmètre : deux templates de classification** (`tabular_classification_v1`
-   binaire, `tabular_multiclass_v1` multi-classes, choisi seulement par un
-   mot-clé explicite, voir §4.2). La régression n'est pas traitée. Tout objectif
+5. **Périmètre : trois templates** (`tabular_classification_v1` binaire,
+   `tabular_multiclass_v1` multi-classes, voir §4.2, et `tabular_regression_v1`,
+   voir §4.3 ; les deux derniers ne sont choisis que par un mot-clé explicite).
+   Tout objectif
    hors périmètre est **rejeté proprement** (défaut-deny voulu). Étendre =
    ajouter des templates.
 6. **Boosters optionnels** : les suggestions utilisent XGBoost ou LightGBM quand
@@ -860,8 +918,24 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
 
 `target_classes` est le mapping sérialisable `{classe: code}` fourni par
 `LabelEncoder` (codes `0/1` en binaire, où `1` désigne la classe positive ;
-`0..K-1` en multi-classes, sans classe positive). Les consommateurs de
-replay et dashboard lisent les événements sans dépendre de ces champs ajoutés.
+`0..K-1` en multi-classes, sans classe positive ; `null` en régression). Les
+consommateurs de replay et dashboard lisent les événements sans dépendre de ces
+champs ajoutés.
+
+**Double sens des champs `auc*` (régression).** Dans un run de régression,
+`auc` (`eval_done`, `llm_call_requested`), `auc_cv`/`auc_test`/`gap`
+(`test_eval_done`, `pipeline.concluded`) et `auc_before`/`auc_after`/`delta_auc`
+(`suggestion_applied`) portent le **R²**, score de décision. Ces événements
+portent alors aussi `metric: "r2"`, `task: "regression"` (sauf
+`llm_call_requested` et `suggestion_applied`, qui portent `metric`) et la valeur
+explicite : `r2`, `rmse`, `mae` (`eval_done`) ; `r2_cv`, `r2_test`, `rmse_*`,
+`mae_*` (`test_eval_done`, `pipeline.concluded`) ; `r2` (`llm_call_requested`) ;
+`r2_before`, `r2_after` (`suggestion_applied`). `plan_created` porte `metric:
+"r2"` (`constraints.min_auc_threshold` = seuil de R²) et `job_completed` porte
+`metric: "r2"` avec `{r2, rmse, mae}` par modèle. Sans champ `metric`, un
+événement est de classification et `auc` est une AUC. Le replay et le dashboard
+affichent le libellé correspondant (« AUC » par défaut, « R² » si
+`metric = r2`).
 
 ### 9.1 `model_card.json`
 
@@ -891,6 +965,16 @@ colonnes de `predict_proba`), `auc_metric` (`roc_auc_ovr_macro`),
 `weak_classes_floor` (0.6). `predict.py` affiche alors, pour chaque ligne,
 `P(Basique) = 0.80 | P(Confort) = 0.15 | P(Premium) = 0.05 → Basique` (classe
 prédite = argmax ; en cas d'égalité, la première dans l'ordre de `classes`).
+
+**Carte de régression** : elle ne contient ni `target_classes`, ni `auc_cv`,
+`auc_test`, `f1_test`, `logloss_test`, ni `positive_class`/`classes`. Elle
+porte `task` (`regression`), `metric` (`r2`), `r2_cv`, `r2_test`, `rmse_cv`,
+`rmse_test`, `mae_cv`, `mae_test` (`null` en test si le hold-out est ignoré),
+`r2_floor_non_exploitable` (0.0) et `target_stats` (`min`, `max`, `mean`,
+`std` de la cible d'entraînement), plus les champs communs (verdict, reason,
+seuil, export, `feature_columns`). `predict.py` affiche R², RMSE et MAE dans le
+statut, puis `ligne i : valeur prédite = 123.40`, et un `[AVERTISSEMENT]` si la
+valeur sort de `[min, max]` d'entraînement (extrapolation).
 
 Exemple réel d'un run avec `--target Fraude` : `target` vaut `Fraude` et
 `target_classes` vaut `{ "No": 0, "Yes": 1 }`. Son hold-out était ignoré car

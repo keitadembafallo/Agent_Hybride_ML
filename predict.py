@@ -25,6 +25,7 @@ import sklearn
 
 UNEXPLOITABLE_WARNING = "modèle non exploitable : ne pas utiliser pour décider."
 MULTICLASS_TASK = "multiclass_classification"
+REGRESSION_TASK = "regression"
 
 
 def _is_multiclass(card: dict) -> bool:
@@ -59,7 +60,67 @@ def _load_card(model_path: Path) -> dict | None:
         return None
 
 
+def _is_regression(card: dict) -> bool:
+    return card.get("task") == REGRESSION_TASK
+
+
+def _fmt_metric(value) -> str:
+    return "non mesuré (hold-out ignoré)" if value is None else f"{value:.4f}"
+
+
+def _print_status_regression(card: dict) -> None:
+    """Regression status: R² (decision), RMSE and MAE in CV and test; no AUC."""
+    verdict = card.get("verdict", "INCONNU")
+    recommendation = card.get("recommendation", "—")
+    print("Statut du modèle")
+    print(f"  Verdict         : {verdict}")
+    print(f"  Reason          : {card.get('reason', '—')} (métrique de décision : R²)")
+    print(f"  Recommandation  : {recommendation}")
+    print(f"  Tâche           : régression (cible {card.get('target', '?')})")
+    print(f"  R² CV / test    : {_fmt_metric(card.get('r2_cv'))} / {_fmt_metric(card.get('r2_test'))}")
+    print(f"  RMSE CV / test  : {_fmt_metric(card.get('rmse_cv'))} / {_fmt_metric(card.get('rmse_test'))}")
+    print(f"  MAE CV / test   : {_fmt_metric(card.get('mae_cv'))} / {_fmt_metric(card.get('mae_test'))}")
+    stats = card.get("target_stats") or {}
+    if stats:
+        print(
+            f"  Cible (entraîn.): min={stats['min']:.4g}  max={stats['max']:.4g}  "
+            f"moyenne={stats['mean']:.4g}"
+        )
+    if verdict in ("PASS_WITH_RESERVE", "FAIL") or recommendation == "non_exploitable":
+        _warn(UNEXPLOITABLE_WARNING)
+    threshold_warning = (card.get("objective_resolution") or {}).get("threshold_warning")
+    if threshold_warning:
+        _warn(threshold_warning)
+    print(flush=True)
+
+
+def _predict_regression(model_path: Path, card: dict, features: pd.DataFrame) -> int:
+    """One predicted value per row; warns when it leaves the training range."""
+    try:
+        model = joblib.load(model_path)
+        predictions = model.predict(features)
+    except Exception as exc:  # ill-typed values, incompatible artifact, ...
+        _err(f"Prédiction impossible : {type(exc).__name__}: {exc}")
+        return 1
+    stats = card.get("target_stats") or {}
+    low, high = stats.get("min"), stats.get("max")
+    multiple = len(predictions) > 1
+    for index, value in enumerate(predictions, start=1):
+        prefix = f"ligne {index} : " if multiple else ""
+        print(f"{prefix}valeur prédite = {float(value):.2f}")
+        if low is not None and high is not None and not low <= value <= high:
+            _warn(
+                f"{prefix}valeur prédite {float(value):.2f} hors de la plage observée "
+                f"à l'entraînement [{low:.2f}, {high:.2f}] : extrapolation, "
+                "fiabilité non garantie."
+            )
+    return 0
+
+
 def _print_status(card: dict) -> None:
+    if _is_regression(card):
+        _print_status_regression(card)
+        return
     verdict = card.get("verdict", "INCONNU")
     reason = card.get("reason", "—")
     recommendation = card.get("recommendation", "—")
@@ -246,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
         _warn(f"Colonnes ignorées (non attendues par le modèle) : {extra}")
 
     features = frame.loc[:, expected]
+    if _is_regression(card):
+        return _predict_regression(model_path, card, features)
     if _is_multiclass(card):
         return _predict_multiclass(model_path, card, features)
     positive_label, negative_label = _class_labels(card)

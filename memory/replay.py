@@ -107,6 +107,8 @@ class ReplayResult:
     final_auc: float | None = None
     threshold: float | None = None
     best_model: str | None = None
+    # Decision metric of final_auc: None = AUC (classification), "r2" = R².
+    final_metric: str | None = None
 
     llm_calls: list[dict[str, Any]] = field(default_factory=list)
 
@@ -192,13 +194,26 @@ def _fmt(value: Any) -> str:
     return f"{value:.4f}" if isinstance(value, (int, float)) else "—"
 
 
+# Decision-metric label read from payload["metric"]; events without it (every
+# classification event) keep the historical "auc" / "AUC" wording.
+_METRIC_LABELS = {"r2": "R²"}
+
+
+def _metric_key(p: dict[str, Any]) -> str:
+    return str(p.get("metric") or "auc")
+
+
+def _metric_label(metric: str | None) -> str:
+    return _METRIC_LABELS.get(metric or "auc", "AUC")
+
+
 def _payload_summary(etype: str, p: dict[str, Any]) -> str:
     if etype == "planner.plan_created":
         c = p.get("constraints", {}) or {}
         return (
             f"template={p.get('template')}, steps={len(p.get('steps', []))}, "
             f"max_llm_calls={c.get('max_llm_calls')}, "
-            f"min_auc={c.get('min_auc_threshold')}"
+            f"min_{_metric_key(p)}={c.get('min_auc_threshold')}"
         )
     if etype == "evaluator.validation_passed":
         return "passed=True"
@@ -207,7 +222,7 @@ def _payload_summary(etype: str, p: dict[str, Any]) -> str:
         return f"passed=False, errors={len(errors)}: {errors[:2]}"
     if etype == "evaluator.eval_done":
         return (
-            f"status={p.get('status')}, auc={_fmt(p.get('auc'))}, "
+            f"status={p.get('status')}, {_metric_key(p)}={_fmt(p.get('auc'))}, "
             f"f1={_fmt(p.get('f1'))}, threshold={_fmt(p.get('threshold'))}"
         )
     if etype == "executor.job_started":
@@ -228,7 +243,7 @@ def _payload_summary(etype: str, p: dict[str, Any]) -> str:
         return f"rejected={p.get('rejected')}, reason={p.get('reason')}"
     if etype == "planner.llm_call_requested":
         return (
-            f"auc={_fmt(p.get('auc'))}, threshold={_fmt(p.get('threshold'))}, "
+            f"{_metric_key(p)}={_fmt(p.get('auc'))}, threshold={_fmt(p.get('threshold'))}, "
             f"remaining_calls={p.get('remaining_calls')}"
         )
     if etype == "planner.llm_suggestions_validated":
@@ -353,7 +368,7 @@ def _render_text(result: ReplayResult) -> str:
         )
         if result.final_auc is not None:
             out.append(
-                f"     AUC finale = {_fmt(result.final_auc)} "
+                f"     {_metric_label(result.final_metric)} finale = {_fmt(result.final_auc)} "
                 f"(seuil {_fmt(result.threshold)}), best_model = {result.best_model}"
             )
 
@@ -450,6 +465,7 @@ def replay_pipeline(pipeline_id: str, source: Any) -> ReplayResult:
     if last_eval is not None:
         result.final_business_status = last_eval.get("status", "UNKNOWN")
         result.final_auc = last_eval.get("auc")
+        result.final_metric = last_eval.get("metric")
         result.threshold = last_eval.get("threshold")
     if last_job is not None:
         result.best_model = last_job.get("best_model")

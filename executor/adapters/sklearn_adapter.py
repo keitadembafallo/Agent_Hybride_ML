@@ -27,6 +27,10 @@ from sklearn.compose import ColumnTransformer
 from sklearn.base import clone
 
 from evaluator.multiclass_metrics import multiclass_metrics, per_class_by_label
+from evaluator.regression_metrics import regression_metrics, target_stats
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import KFold
 
 # Map action names from templates to methods of this adapter
 _ACTION_REGISTRY: dict[str, str] = {
@@ -89,6 +93,40 @@ MAX_CLASSES = 10
 # between 10 and ~40 examples is accepted but the hold-out is skipped (fewer
 # than MIN_TEST_PER_CLASS in the 25 % test) — same rule as the binary path.
 MIN_CLASS_COUNT = 10
+
+# Regression mode (template tabular_regression_v1, step ``clean`` carries
+# ``task: regression``).  None of these rules applies to classification.
+TASK_REGRESSION = "regression"
+MIN_REGRESSION_ROWS = 50          # 5 folds x 10 rows
+MIN_TEST_ROWS = 30                # below: hold-out skipped, CV-only verdict
+# A numeric target with this many distinct values or fewer is a classification
+# target (2 → binary, 3..MAX_CLASSES → multi-class): refused in regression.
+MAX_DISTINCT_FOR_CLASSIFICATION = MAX_CLASSES
+
+try:
+    from xgboost import XGBRegressor
+except ImportError:  # pragma: no cover - depends on the install
+    XGBRegressor = None
+try:
+    from lightgbm import LGBMRegressor
+except ImportError:  # pragma: no cover - depends on the install
+    LGBMRegressor = None
+
+_REGRESSION_MODEL_REGISTRY: dict[str, Any] = {
+    "Ridge": Ridge,
+    "RandomForestRegressor": RandomForestRegressor,
+    "HistGradientBoostingRegressor": HistGradientBoostingRegressor,
+}
+if XGBRegressor is not None:
+    _REGRESSION_MODEL_REGISTRY["XGBRegressor"] = XGBRegressor
+if LGBMRegressor is not None:
+    _REGRESSION_MODEL_REGISTRY["LGBMRegressor"] = LGBMRegressor
+# Booster suggestions in regression: real booster when installed, otherwise the
+# in-stack HistGradientBoostingRegressor (same fallback rule as classification).
+_REGRESSION_BOOSTERS: dict[str, str] = {
+    "xgboost_model": "XGBRegressor" if XGBRegressor is not None else "HistGradientBoostingRegressor",
+    "lightgbm_model": "LGBMRegressor" if LGBMRegressor is not None else "HistGradientBoostingRegressor",
+}
 
 # ── LLM-suggestion → concrete sklearn operation registry ──────────────────────
 #
@@ -264,6 +302,10 @@ class SklearnAdapter:
             )
 
         task = extra.get("task", TASK_BINARY)
+        if task == TASK_REGRESSION:
+            self._ctx["_task"] = task
+            self._impute_and_encode_regression(df)
+            return
         if task not in (TASK_BINARY, TASK_MULTICLASS):
             raise SklearnAdapterError(
                 f"Unknown task '{task}' in step extra. "
@@ -321,6 +363,16 @@ class SklearnAdapter:
             holdout_skipped = True
             holdout_reason = str(exc)
 
+        self._store_split(X_train, X_test, y_train, y_test,
+                          holdout_skipped, holdout_reason, target_classes)
+
+    def _store_split(self, X_train, X_test, y_train, y_test,
+                     holdout_skipped, holdout_reason, target_classes) -> None:
+        """Build the (unfitted) preprocessor and store the split in the context.
+
+        Shared tail of the classification and regression preparations: the
+        lines below are the former end of ``_impute_and_encode``, unchanged.
+        """
         num_cols = X_train.select_dtypes(include=["number"]).columns.tolist()
         cat_cols = X_train.select_dtypes(exclude=["number"]).columns.tolist()
         # Input schema of the fitted Pipeline, exposed for model export/predict.
@@ -375,6 +427,59 @@ class SklearnAdapter:
         self._ctx["_train_indices"] = X_train.index.tolist()
         self._ctx["_test_indices"] = [] if X_test is None else X_test.index.tolist()
         self._ctx["_target_classes"] = target_classes
+
+    def _impute_and_encode_regression(self, df: pd.DataFrame) -> None:
+        """Regression preparation: numeric-target checks, random (non-stratified)
+        75/25 split, then the shared preprocessing tail (``_store_split``)."""
+        X = df.drop(columns=[self._target_col])
+        y = df[self._target_col]
+        name = self._target_col
+        if pd.api.types.is_bool_dtype(y) or not pd.api.types.is_numeric_dtype(y):
+            raise SklearnAdapterError(
+                f"Target column '{name}' is not numeric (dtype {y.dtype}); "
+                "regression needs a continuous numeric target. For categories, "
+                "use classification: remove the word 'régression' from the "
+                "objective (add 'multiclasse' for 3 to 10 classes)."
+            )
+        values = y.to_numpy(dtype=float)
+        bad = int((~np.isfinite(values)).sum())
+        if bad:
+            raise SklearnAdapterError(
+                f"Target column '{name}' has {bad} missing or infinite value(s); "
+                "regression needs a finite value on every row. Drop or fill "
+                "these rows first."
+            )
+        distinct = int(y.nunique())
+        if distinct <= MAX_DISTINCT_FOR_CLASSIFICATION:
+            raise SklearnAdapterError(
+                f"Target column '{name}' has only {distinct} distinct values "
+                f"(<= {MAX_DISTINCT_FOR_CLASSIFICATION}): this is a classification "
+                "target. Remove the word 'régression' from the objective (binary "
+                "for 2 values, 'multiclasse' for 3 to 10)."
+            )
+        if len(df) < MIN_REGRESSION_ROWS:
+            raise SklearnAdapterError(
+                f"Only {len(df)} rows; regression needs at least "
+                f"{MIN_REGRESSION_ROWS} ({self._cv_folds}-fold CV)."
+            )
+
+        # Random hold-out (no stratification on a continuous target), split
+        # before any preprocessing, fixed seed.
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, values, test_size=HOLDOUT_TEST_SIZE, random_state=RANDOM_STATE,
+        )
+        holdout_skipped, holdout_reason = False, ""
+        if len(y_test) < MIN_TEST_ROWS:
+            X_train, y_train = X, values
+            X_test, y_test = None, None
+            holdout_skipped = True
+            holdout_reason = (
+                f"test_rows_below_{MIN_TEST_ROWS}: "
+                f"{int(np.ceil(len(df) * HOLDOUT_TEST_SIZE))}"
+            )
+        self._ctx["_target_stats"] = target_stats(y_train)
+        self._store_split(X_train, X_test, y_train, y_test,
+                          holdout_skipped, holdout_reason, None)
 
     def _check_multiclass_target(self, le: LabelEncoder, y_encoded: np.ndarray) -> None:
         """Bounds of the multi-class mode: 3..MAX_CLASSES classes, each with at
@@ -434,6 +539,9 @@ class SklearnAdapter:
         return num_extra, use_target_encoder
 
     def _train(self, extra: dict) -> None:
+        if self._ctx.get("_task") == TASK_REGRESSION:
+            self._train_regression(extra)
+            return
         X = self._ctx["_X_train"]
         y = self._ctx["_y_train"]
         model_names: list[str] = list(
@@ -456,6 +564,38 @@ class SklearnAdapter:
             models[name] = clf
 
         self._ctx["_models"] = models
+
+    def _train_regression(self, extra: dict) -> None:
+        """Regression baseline (template models) plus booster suggestions mapped
+        to their regressor; the best is picked by CV R²."""
+        model_names: list[str] = list(extra.get("models", ["Ridge", "RandomForestRegressor"]))
+        for s in sorted(set(self._ctx.get("_enrichments", []))):
+            target = _REGRESSION_BOOSTERS.get(s)
+            if target is not None and target not in model_names:
+                model_names.append(target)
+        self._ctx["_models"] = {
+            name: self._make_regression_estimator(name) for name in model_names
+        }
+
+    @staticmethod
+    def _make_regression_estimator(name: str) -> Any:
+        cls = _REGRESSION_MODEL_REGISTRY.get(name)
+        if cls is None:
+            raise SklearnAdapterError(
+                f"Unknown regression model '{name}'. "
+                f"Supported: {list(_REGRESSION_MODEL_REGISTRY)}"
+            )
+        if name == "Ridge":
+            return cls(alpha=1.0)
+        if name == "RandomForestRegressor":
+            return cls(random_state=42, n_estimators=100)
+        # Same single-threaded, deterministic settings as the classifiers.
+        if name == "XGBRegressor":
+            return cls(random_state=42, n_jobs=1, tree_method="hist")
+        if name == "LGBMRegressor":
+            return cls(random_state=42, n_jobs=1, deterministic=True,
+                       force_row_wise=True, verbose=-1)
+        return cls(random_state=42)
 
     @staticmethod
     def _make_estimator(name: str) -> Any:
@@ -486,6 +626,9 @@ class SklearnAdapter:
         return cls(random_state=42)
 
     def _cross_validate(self, extra: dict) -> None:
+        if self._ctx.get("_task") == TASK_REGRESSION:
+            self._cross_validate_regression()
+            return
         X = self._ctx["_X_train"]
         y = self._ctx["_y_train"]
         models: dict[str, Any] = self._ctx["_models"]
@@ -527,6 +670,25 @@ class SklearnAdapter:
 
         self._ctx["_cv_results"] = cv_results
 
+    def _cross_validate_regression(self) -> None:
+        """Shuffled KFold (fixed seed) out-of-fold predictions; R², RMSE, MAE."""
+        X = self._ctx["_X_train"]
+        y = self._ctx["_y_train"]
+        cv = KFold(n_splits=self._cv_folds, shuffle=True, random_state=42)
+        cv_results: dict[str, dict] = {}
+        for name, model in self._ctx["_models"].items():
+            model_pipeline = Pipeline([
+                ("preprocessor", self._ctx["_preprocessor"]),
+                ("model", model),
+            ])
+            preds = cross_val_predict(model_pipeline, X, y, cv=cv)
+            cv_results[name] = {
+                **regression_metrics(y, preds),
+                "y_true": np.asarray(y).tolist(),
+                "y_pred": preds.tolist(),
+            }
+        self._ctx["_cv_results"] = cv_results
+
     def _write_report(self, extra: dict) -> None:
         # Placeholder — actual persistence is handled by memory module
         self._ctx["_report_written"] = True
@@ -538,6 +700,8 @@ class SklearnAdapter:
         iterations may run many times, while the test set must be seen exactly
         once after the final CV-only decision.
         """
+        if self._ctx.get("_task") == TASK_REGRESSION:
+            return self._evaluate_holdout_regression()
         if self._ctx.get("_holdout_skipped"):
             return {
                 "holdout_skipped": True,
@@ -577,6 +741,41 @@ class SklearnAdapter:
             "train_size": int(len(self._ctx["_y_train"])),
             "test_size": int(len(y_test)),
         }
+
+    def _evaluate_holdout_regression(self) -> dict:
+        """Regression hold-out: ``auc_test`` carries the decision score (R²) so
+        the shared verdict code works unchanged; explicit r2/rmse/mae are added."""
+        common = {
+            "metric": "r2",
+            "f1_test": None,
+            "logloss_test": None,
+            "train_size": int(len(self._ctx["_y_train"])),
+        }
+        if self._ctx.get("_holdout_skipped"):
+            return {
+                "holdout_skipped": True,
+                "holdout_reason": self._ctx.get("_holdout_reason", ""),
+                "auc_test": None, "r2_test": None, "rmse_test": None, "mae_test": None,
+                "test_size": 0,
+                **common,
+            }
+        y_test = self._ctx["_y_test"]
+        preds = self.final_estimator().predict(self._ctx["_X_test"])
+        metrics = regression_metrics(y_test, preds)
+        return {
+            "holdout_skipped": False,
+            "holdout_reason": "",
+            "auc_test": metrics["r2"],
+            "r2_test": metrics["r2"],
+            "rmse_test": metrics["rmse"],
+            "mae_test": metrics["mae"],
+            "test_size": int(len(y_test)),
+            **common,
+        }
+
+    def target_stats(self) -> dict | None:
+        """Regression only: min/max/mean/std of the training target."""
+        return self._ctx.get("_target_stats")
 
     # ── Final fitted model (export) ───────────────────────────────────────────
 
@@ -623,6 +822,8 @@ class SklearnAdapter:
         """
         if self._ctx.get("_task") == TASK_MULTICLASS:
             return None
+        if self._ctx.get("_task") == TASK_REGRESSION:
+            return None
         for label, code in (self._ctx.get("_target_classes") or {}).items():
             if code == 1:
                 return label
@@ -631,6 +832,8 @@ class SklearnAdapter:
     # ── Result builder ────────────────────────────────────────────────────────
 
     def _build_result(self) -> dict:
+        if self._ctx.get("_task") == TASK_REGRESSION:
+            return self._build_result_regression()
         cv_results: dict = self._ctx.get("_cv_results", {})
 
         # Pick the best model by AUC
@@ -663,3 +866,28 @@ class SklearnAdapter:
         if self._ctx.get("_task") == TASK_MULTICLASS:
             result["task"] = TASK_MULTICLASS
         return result
+
+    def _build_result_regression(self) -> dict:
+        """Regression result: best model by CV R²; predictions in ``y_pred``."""
+        cv_results: dict = self._ctx.get("_cv_results", {})
+        best_name = max(cv_results, key=lambda n: cv_results[n]["r2"]) if cv_results else None
+        best = cv_results.get(best_name, {}) if best_name else {}
+        return {
+            "task": TASK_REGRESSION,
+            "target": self._target_col,
+            "target_classes": None,
+            "target_stats": self._ctx.get("_target_stats"),
+            "y_true": best.get("y_true", []),
+            "y_pred": best.get("y_pred", []),
+            "best_model": best_name,
+            "models": cv_results,
+            "profile": self._ctx.get("_profile"),
+            "holdout_skipped": self._ctx.get("_holdout_skipped", False),
+            "holdout_reason": self._ctx.get("_holdout_reason", ""),
+            "train_size": int(len(self._ctx.get("_y_train", []))),
+            "test_size": int(
+                0 if self._ctx.get("_y_test") is None else len(self._ctx["_y_test"])
+            ),
+            "train_indices": self._ctx.get("_train_indices", []),
+            "test_indices": self._ctx.get("_test_indices", []),
+        }
