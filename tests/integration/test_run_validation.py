@@ -6,7 +6,9 @@ métriques face aux cibles du dossier §6.4.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -110,3 +112,66 @@ class TestAggregation:
         assert cost["cost_basis"] == "mock"
         assert cost["real_cost_usd"] is None
         assert cost["passed"] is None     # non comparée comme une mesure
+
+
+def _digest(root: Path) -> str:
+    """Empreinte sha256 de tous les fichiers d'un dossier (chemins + contenus)."""
+    h = hashlib.sha256()
+    for p in sorted(root.rglob("*")):
+        if p.is_file():
+            h.update(p.relative_to(root).as_posix().encode())
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+class TestOutputDir:
+    """Le banc n'écrit plus dans l'instantané commité runs/validation/ par défaut."""
+
+    @pytest.fixture(autouse=True)
+    def _small_plan(self, monkeypatch):
+        # Plan réduit (1 run + résilience + diagnostic) pour rester rapide.
+        monkeypatch.setattr(v, "NOMINAL_SEEDS", [7])
+        monkeypatch.setattr(v, "DIRTY_SEEDS", [])
+        monkeypatch.setattr(v, "DRIFT_SEEDS", [])
+        monkeypatch.setattr(v, "LLM_RUNS", [])
+
+    def test_out_dir_writes_there_not_in_reference(self, tmp_path):
+        before = _digest(v.REFERENCE_DIR)
+        out = tmp_path / "out"
+        assert v.main(["--out-dir", str(out)]) == 0
+        assert (out / "results.json").is_file()
+        assert (out / "run_01_nominal_7" / "events.jsonl").is_file()
+        assert _digest(v.REFERENCE_DIR) == before
+
+    def test_default_is_ignored_dir_not_reference(self, tmp_path, monkeypatch):
+        assert v.DEFAULT_OUT_DIR == v.ROOT / "runs" / "validation_local"
+        assert v.resolve_out_dir(None, False) == v.DEFAULT_OUT_DIR
+        assert v.DEFAULT_OUT_DIR != v.REFERENCE_DIR
+        gitignore = (v.ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        assert "runs/validation_local/" in gitignore
+
+        before = _digest(v.REFERENCE_DIR)
+        default = tmp_path / "absent" / "validation_local"   # n'existe pas encore
+        monkeypatch.setattr(v, "DEFAULT_OUT_DIR", default)
+        assert v.main([]) == 0
+        assert (default / "results.json").is_file()
+        assert _digest(v.REFERENCE_DIR) == before
+
+    def test_update_reference_writes_reference_copy(self, tmp_path, monkeypatch):
+        before = _digest(v.REFERENCE_DIR)
+        copy = tmp_path / "validation"
+        shutil.copytree(v.REFERENCE_DIR, copy)
+        old = json.loads((copy / "results.json").read_text(encoding="utf-8"))
+        monkeypatch.setattr(v, "REFERENCE_DIR", copy)
+        assert v.main(["--update-reference"]) == 0
+        new = json.loads((copy / "results.json").read_text(encoding="utf-8"))
+        assert new["generated_at"] != old["generated_at"]
+        assert new["n_runs"] == 1
+        monkeypatch.undo()
+        assert _digest(v.REFERENCE_DIR) == before
+
+    def test_out_dir_and_update_reference_exclusive(self, tmp_path):
+        with pytest.raises(SystemExit) as exc:
+            v.main(["--out-dir", str(tmp_path / "x"), "--update-reference"])
+        assert exc.value.code == 2
+        assert not (tmp_path / "x").exists()

@@ -48,12 +48,12 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **2 décembre 2026** : **926 réussites** avec
+- Vérification la plus récente, le **2 décembre 2026** : **930 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 97 tests de régression, 76 tests de classification
   multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
   `predict.py`, 28 tests de la CLI des générateurs de données, 93 tests de
-  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift et 21 tests de `--positive-label`) ; `pytest tests/campaign -q` conserve
+  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label` et 4 tests du dossier de sortie du banc) ; `pytest tests/campaign -q` conserve
   **1 échec connu** (W2, concurrence), tous les autres tests de
   `tests/campaign/test_campaign_weaknesses.py` passent. Ce n'est pas une erreur
   d'installation.
@@ -175,6 +175,7 @@ developpement/
 │   └── demo_codegen_fallback.py  # Démonstration du fallback code-gen (mocké)
 ├── tests/                  # suites unit / integration / security + campagne séparée
 └── runs/                   # Traces produites (act1, act2, drift, incident, validation…)
+                            # validation/ = instantané commité ; validation_local/ = passages normaux (ignoré)
 ```
 
 ### 3.1 EventBus (`bus/event_bus.py`)
@@ -537,8 +538,9 @@ s'il se termine **de bout en bout sans défaillance technique** (`job_failed` /
 > le point d'extension prévu quand une clé API sera fournie. **Il n'est pas
 > comptabilisé comme une métrique mesurée.**
 
-Les mesures sont celles de `runs/validation/results.json`
-(`generated_at: 2026-11-01`), 20 runs sur l'environnement WSL documenté en §0. Le
+Les mesures sont celles de l'instantané **commité** `runs/validation/results.json`
+(`generated_at: 2026-11-01`) ; un passage normal du banc ne le réécrit pas
+(voir §6.3). 20 runs sur l'environnement WSL documenté en §0. Le
 P99 E2E est proche du maximum observé (2.024 s contre 2.039 s), ce qui est cohérent
 avec un échantillon de 16 runs. Une P99 sur 20 runs ne constitue pas une latence
 unique et stable : des relances précédentes, dans le même environnement, ont donné
@@ -678,11 +680,24 @@ validation les appelle directement, sans ce contrôle CLI).
 ### 6.3 Lancer le banc de validation complet (20 runs, mock LLM)
 
 ```powershell
-python scripts/run_validation.py
+wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd '/mnt/c/Users/DELL/Documents/CURSUS UNIVERSITAIRE/STAGE/Projet_IGNIS/developpement' && /home/ubuntu/environnements/ignis/.venv-linux/bin/python scripts/run_validation.py"
 ```
 
-Produit `runs/validation/results.json` + un tableau récapitulatif dans la
-console. **Idempotent** : repart d'une trace vierge à chaque exécution.
+Produit `results.json` + les traces des 20 runs (et des runs de résilience et
+de diagnostic) + un tableau récapitulatif dans la console. **Idempotent** :
+repart d'une trace vierge à chaque exécution.
+
+- **Sans option**, la sortie va dans `runs/validation_local/` (ignoré par git,
+  créé s'il n'existe pas) : `git status --short` est identique avant et après.
+- `--out-dir DIR` : écrit dans `DIR`.
+- `--update-reference` : réécrit **volontairement** l'instantané commité
+  `runs/validation/` (source du tableau §5). À n'utiliser que pour rafraîchir
+  la référence ; il faut alors committer `runs/validation/` et mettre à jour le
+  tableau §5 avec les nouvelles valeurs. Les deux options sont exclusives.
+
+Le contenu calculé (20 runs, graines, métriques, format de `results.json`) est
+le même quel que soit le dossier ; seuls varient les latences, horodatages,
+identifiants (`pipeline_id`) et chemins (`events_path`).
 
 ### 6.4 Injecter un incident / une dérive (démonstrations)
 
@@ -747,11 +762,12 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-02 en WSL2 : **926 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-02 en WSL2 : **930 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
 générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
 classification multi-classes + 97 tests de régression + 10 tests d'exclusion de
-la cible du drift + 21 tests de `--positive-label`).
+la cible du drift + 21 tests de `--positive-label` + 4 tests du dossier de
+sortie du banc).
 La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
 W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -795,7 +811,7 @@ Répartition indicative :
 | `integration/test_positive_label.py` | 21 (collectés) | `--positive-label` : inversion, refus, cible 0/1, cohérence `--target`, `predict.py` |
 | `unit/test_event_bus.py` | 13 | pub/sub |
 | `integration/test_drift_incident.py` / `test_incident_replay.py` | 9 / 9 | scénarios |
-| `integration/test_run_validation.py` / `test_validation_suite.py` | 8 / 8 | banc |
+| `integration/test_run_validation.py` / `test_validation_suite.py` | 12 / 8 | banc (dont dossier de sortie) |
 | `integration/test_resilience.py` | 6 | coupure LLM |
 | `integration/test_adversarial.py` | 5 | injections E2E |
 | `unit/test_sklearn_adapter_enrichments.py` | 11 | idempotence enrichissements |

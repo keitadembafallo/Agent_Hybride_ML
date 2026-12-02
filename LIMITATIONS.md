@@ -184,11 +184,12 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 ## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
 
 **Statut mesuré le 2026-12-02 (WSL2).** `pytest tests/campaign -q` →
-**11 réussites, 1 échec** (W2). La suite nominale donne **926 réussites,
+**11 réussites, 1 échec** (W2). La suite nominale donne **930 réussites,
 0 échec** (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
 la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
 76 tests de classification multi-classes + 97 tests de régression + 10 tests
-d'exclusion de la cible du drift + 21 tests de `--positive-label`).
+d'exclusion de la cible du drift + 21 tests de `--positive-label` + 4 tests du
+dossier de sortie du banc de validation).
 W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30

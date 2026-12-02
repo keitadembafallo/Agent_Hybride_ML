@@ -29,7 +29,7 @@ tests/     → unit/ et integration/
 
 ## État des tests (mesuré le 2026-12-02 en WSL2)
 
-- Suite nominale : **926 réussites** mesurées hors `tests/campaign`
+- Suite nominale : **930 réussites** mesurées hors `tests/campaign`
   (`pytest --ignore=tests/campaign -q`), dont 97 tests de régression
   (`tests/unit/test_regression.py`, `tests/integration/test_regression_pipeline.py`,
   `tests/integration/test_regression_generator.py`), 76 tests de classification
@@ -42,7 +42,12 @@ tests/     → unit/ et integration/
   93 tests de reconnaissance de l'objectif (`tests/unit/test_objective_parsing.py`,
   `tests/integration/test_objective_cli.py`) et 10 tests d'exclusion de la
   cible du drift (`tests/unit/test_drift_target_exclusion.py`) et 21 tests de
-  l'option `--positive-label` (`tests/integration/test_positive_label.py`).
+  l'option `--positive-label` (`tests/integration/test_positive_label.py`) et
+  4 tests du dossier de sortie du banc (`TestOutputDir` dans
+  `tests/integration/test_run_validation.py`).
+- Banc de validation : `python scripts/run_validation.py` écrit dans
+  `runs/validation/` **seulement** avec `--update-reference` ; sans option, la
+  sortie va dans `runs/validation_local/` (ignoré par git), ou dans `--out-dir DIR`.
 - Campagne `tests/campaign` : **12 tests**, dont **1 échec attendu** tant que le
   correctif W2 n'est pas appliqué (mesuré : 1 échec, 11 réussites). Les tests
   W1, W3, W4, W5 et W6 passent.

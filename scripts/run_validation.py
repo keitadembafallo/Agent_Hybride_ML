@@ -2,7 +2,9 @@
 
 Exécute 20 pipelines sur des datasets variés (4 catégories) + 1 run de résilience,
 mesure les 6 métriques du cahier des charges (dossier §6.4) et produit
-``runs/validation/results.json`` + un tableau récapitulatif.
+``results.json`` + un tableau récapitulatif dans le dossier de sortie
+(par défaut ``runs/validation_local/``, ignoré par git). L'instantané commité
+``runs/validation/`` n'est réécrit qu'avec ``--update-reference``.
 
 Définition de « réussite » (dossier §6.4) : un run est réussi s'il se termine de
 bout en bout SANS défaillance technique (executor.job_failed /
@@ -22,11 +24,15 @@ Le coût LLM est rapporté PAR LE MOCK (aucune clé API) et étiqueté sans ambi
 « coût indicatif (mock), non mesuré en conditions réelles ». Point d'extension
 ``real_cost_usd: null`` prévu pour un coût réel ultérieur.
 
-Usage :  python scripts/run_validation.py
+Usage :
+  python scripts/run_validation.py                      # → runs/validation_local/
+  python scripts/run_validation.py --out-dir DIR        # → DIR
+  python scripts/run_validation.py --update-reference   # → runs/validation/ (commité)
 """
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import sys
@@ -62,7 +68,8 @@ from scripts.inject_incident import inject_incident  # noqa: E402
 
 # ── Constantes ────────────────────────────────────────────────────────────────
 
-STORE_DIR = ROOT / "runs" / "validation"
+REFERENCE_DIR = ROOT / "runs" / "validation"            # instantané commité (doc §5)
+DEFAULT_OUT_DIR = ROOT / "runs" / "validation_local"     # passage normal, ignoré par git
 DEFAULT_TEMPLATES = ROOT / "planner" / "templates"        # baseline LR + RandomForest
 ACT2_TEMPLATES = ROOT / "runs" / "act2" / "templates"     # baseline linéaire seule
 OBJECTIVE = "tabular classification pipeline on a churn CSV dataset"
@@ -653,14 +660,32 @@ def print_summary(metrics: dict) -> None:
     print("=" * 78)
 
 
-def main() -> int:
+def resolve_out_dir(out_dir: str | None, update_reference: bool) -> Path:
+    """Dossier de sortie : instantané commité si demandé explicitement, sinon
+    ``--out-dir``, sinon le dossier ignoré par git."""
+    if update_reference:
+        return REFERENCE_DIR
+    return Path(out_dir) if out_dir else DEFAULT_OUT_DIR
+
+
+def main(argv: list[str] | None = None) -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     except (AttributeError, ValueError):
         pass
 
-    base = STORE_DIR
+    parser = argparse.ArgumentParser(description="Banc de validation finale (20 runs).")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--out-dir", default=None,
+                       help="dossier de sortie (défaut : runs/validation_local/, ignoré par git)")
+    group.add_argument("--update-reference", action="store_true",
+                       help="réécrit l'instantané commité runs/validation/")
+    args = parser.parse_args(argv)
+
+    base = resolve_out_dir(args.out_dir, args.update_reference)
     base.mkdir(parents=True, exist_ok=True)
+    if args.update_reference:
+        print(f"[validation]  --update-reference : instantané commité réécrit → {base}")
     print(f"[validation]  banc de mesure → {base}")
     records, resilience, diagnostic = build_and_run_all(base)
     metrics = aggregate(records, resilience, diagnostic)
