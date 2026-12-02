@@ -78,6 +78,17 @@ explicite de 16 types qui **n'inclut ni** `evaluator.drift_detected` **ni**
 `evaluator.drift_halt`. Une dérive calculée dans le flux nominal serait donc
 **calculée mais non tracée** tant que cet abonnement n'est pas complété.
 
+**Cible exclue du drift (2026-12-02).** `build_reference_snapshot` et
+`detect_drift` acceptent `target_col` : la cible du run n'est jamais snapshotée
+ni comparée, quelle que soit la tâche (binaire, multi-classes, régression) et
+quel que soit son nom. Passée explicitement dans la liste surveillée, elle est
+retirée avec un `UserWarning`, sans plantage ; présente dans un ancien snapshot,
+elle est ignorée. Le banc passe `target_col="Churn"`. Le futur câblage dans
+`main.run_pipeline` devra passer la cible résolue (`--target` > objectif >
+`Churn`). Reste une limite distincte : le profilage et l'encodage des étiquettes
+portent sur le dataset complet avant le split (`CONTEXTE_PROJET_IGNIS.md`,
+limites connues, point 10).
+
 ## 5. Périmètre : trois templates (binaire, multi-classes, régression), défaut-deny par conception
 
 Le Planner matche `tabular_classification_v1` (binaire) ou, **uniquement sur
@@ -173,10 +184,11 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 ## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
 
 **Statut mesuré le 2026-12-02 (WSL2).** `pytest tests/campaign -q` →
-**11 réussites, 1 échec** (W2). La suite nominale donne **895 réussites,
+**11 réussites, 1 échec** (W2). La suite nominale donne **905 réussites,
 0 échec** (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
 la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
-76 tests de classification multi-classes + 97 tests de régression).
+76 tests de classification multi-classes + 97 tests de régression + 10 tests
+d'exclusion de la cible du drift).
 W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30

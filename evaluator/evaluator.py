@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -179,19 +180,49 @@ def compute_psi(reference, current, n_bins: int = _DEFAULT_N_BINS) -> float:
     return _psi_core(ref_pct, cur_pct)
 
 
+def _without_target(
+    cols: list[str], target_col: str | None, *, explicit: bool, where: str
+) -> list[str]:
+    """Retire la colonne cible de la liste surveillée par le drift.
+
+    Avertissement (sans exception) seulement si l'appelant l'avait demandée
+    explicitement ; un retrait implicite (sélection numérique, ancien snapshot)
+    est silencieux.
+    """
+    cols = list(cols)
+    if target_col is None or target_col not in cols:
+        return cols
+    if explicit:
+        warnings.warn(
+            f"{where} : la colonne cible {target_col!r} est retirée de la "
+            "surveillance de dérive",
+            UserWarning,
+            stacklevel=3,
+        )
+    return [c for c in cols if c != target_col]
+
+
 def build_reference_snapshot(
     df: pd.DataFrame,
     continuous_cols: list[str] | None = None,
     n_bins: int = _DEFAULT_N_BINS,
+    *,
+    target_col: str | None = None,
 ) -> dict[str, Any]:
     """Construit un snapshot de référence léger : bin_edges + ref_pct par feature.
 
     Aucune donnée brute n'est conservée. Les features trop dégénérées (moins de
     n_bins valeurs distinctes, ou bornes non strictement croissantes) sont
-    exclues et listées dans ``excluded_features``.
+    exclues et listées dans ``excluded_features``. ``target_col`` (la cible du
+    run) n'est jamais snapshotée.
     """
+    explicit = continuous_cols is not None
     if continuous_cols is None:
         continuous_cols = df.select_dtypes(include=["number"]).columns.tolist()
+    continuous_cols = _without_target(
+        continuous_cols, target_col, explicit=explicit,
+        where="build_reference_snapshot",
+    )
 
     features: dict[str, Any] = {}
     excluded: list[str] = []
@@ -273,6 +304,7 @@ class Evaluator:
         continuous_cols: list[str] | None = None,
         halt_on_drift: bool = False,
         halt_threshold: float = DRIFT_HALT_THRESHOLD,
+        target_col: str | None = None,
     ) -> DriftReport:
         """Détecte une dérive des DONNÉES entrantes vs la référence persistée.
 
@@ -288,6 +320,10 @@ class Evaluator:
         Premier run / référence absente : ne crashe pas, ne fabrique aucun PSI —
         renvoie ``computed=False`` (reason="no_reference"), aucun événement, le
         pipeline continue normalement.
+
+        ``target_col`` (la cible du run) n'est jamais comparée, même si elle
+        figure dans le snapshot ou dans ``continuous_cols`` (avertissement dans
+        ce dernier cas).
         """
         if not reference_snapshot or not reference_snapshot.get("features"):
             # Pas de référence disponible → dérive non calculée, on continue.
@@ -301,6 +337,10 @@ class Evaluator:
         n_bins = int(reference_snapshot.get("n_bins", _DEFAULT_N_BINS))
         ref_features = reference_snapshot["features"]
         cols = list(ref_features) if continuous_cols is None else continuous_cols
+        cols = _without_target(
+            cols, target_col, explicit=continuous_cols is not None,
+            where="detect_drift",
+        )
 
         per_feature: dict[str, float] = {}
         excluded = list(reference_snapshot.get("excluded_features", []))

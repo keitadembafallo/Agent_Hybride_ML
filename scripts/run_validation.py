@@ -171,7 +171,8 @@ def make_drift(path: Path, seed: int, store_dir: Path, n: int = 800) -> dict:
     base = path.parent / f"_ref_{seed}.csv"
     make_learnable(base, n=n, seed=seed)
     ref_df = pd.read_csv(base)
-    snapshot = build_reference_snapshot(ref_df, continuous_cols=DRIFT_CONTINUOUS)
+    snapshot = build_reference_snapshot(
+        ref_df, continuous_cols=DRIFT_CONTINUOUS, target_col=TARGET)
     ReferenceStore(path=store_dir / "reference.json").save(f"{REF_KEY}_{seed}", snapshot)
 
     # Décalage modéré mais franc (recouvrement partiel) sur les features continues.
@@ -279,7 +280,8 @@ def run_deterministic(category: str, seed: int, data_path: Path,
     if drift_snapshot is not None and validation.passed:
         df = pd.read_csv(data_path)
         report = evaluator.detect_drift(
-            df, drift_snapshot, plan.pipeline_id, continuous_cols=DRIFT_CONTINUOUS)
+            df, drift_snapshot, plan.pipeline_id, continuous_cols=DRIFT_CONTINUOUS,
+            target_col=TARGET)
         drift_detected = report.has_drift
         drift_features = list(report.drifted_features)
 

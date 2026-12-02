@@ -48,12 +48,12 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **2 décembre 2026** : **895 réussites** avec
+- Vérification la plus récente, le **2 décembre 2026** : **905 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 97 tests de régression, 76 tests de classification
   multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
-  `predict.py`, 28 tests de la CLI des générateurs de données et 93 tests de
-  reconnaissance de l'objectif) ; `pytest tests/campaign -q` conserve
+  `predict.py`, 28 tests de la CLI des générateurs de données, 93 tests de
+  reconnaissance de l'objectif et 10 tests d'exclusion de la cible du drift) ; `pytest tests/campaign -q` conserve
   **1 échec connu** (W2, concurrence), tous les autres tests de
   `tests/campaign/test_campaign_weaknesses.py` passent. Ce n'est pas une erreur
   d'installation.
@@ -728,10 +728,11 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-02 en WSL2 : **895 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-02 en WSL2 : **905 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
 générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
-classification multi-classes + 97 tests de régression).
+classification multi-classes + 97 tests de régression + 10 tests d'exclusion de
+la cible du drift).
 La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
 W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -771,6 +772,7 @@ Répartition indicative :
 | `integration/test_full_pipeline.py` | 20 | E2E déterministe |
 | `integration/test_correction_loop.py` | 16 | conditions d'arrêt |
 | `unit/test_psi.py` / `test_drift_detection.py` | 14 / 12 | dérive |
+| `unit/test_drift_target_exclusion.py` | 10 | cible exclue du drift |
 | `unit/test_event_bus.py` | 13 | pub/sub |
 | `integration/test_drift_incident.py` / `test_incident_replay.py` | 9 / 9 | scénarios |
 | `integration/test_run_validation.py` / `test_validation_suite.py` | 8 / 8 | banc |
@@ -857,9 +859,11 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
 9. **Sémantique de la classe positive** : `LabelEncoder` fixe la classe positive
    à l'ordre alphabétique encodé `1`; aucune option `--positive-label` n'existe.
 10. **Données hors entraînement** : le profilage couvre le dataset complet avant
-    split et le drift n'exclut pas explicitement la cible si on lui passe un
-    DataFrame brut. Ces deux limites sont distinctes de la matrice `X` utilisée
-    par l'adaptateur, dont la cible est retirée.
+    split. Cette limite est distincte de la matrice `X` utilisée par
+    l'adaptateur, dont la cible est retirée. La partie drift est réglée : avec
+    `target_col`, `build_reference_snapshot` et `detect_drift` n'incluent jamais
+    la cible (retrait avec `UserWarning` si elle est passée explicitement), voir
+    `LIMITATIONS.md` §4.
 11. **Réserve démontrée sur données fabriquées** : `PASS_WITH_RESERVE` est
     couvert par `runs/holdout_reserve_check`, avec CV à 1.0 et AUC test à 0.0 ;
     ce n'est pas une démonstration sur données réelles.
