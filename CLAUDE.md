@@ -27,9 +27,9 @@ tests/     → unit/ et integration/
 - Tout appel LLM doit être loggé dans la Memory avant traitement
 - Les templates de pipelines sont des fichiers YAML dans planner/templates/
 
-## État des tests (mesuré le 2026-12-02 en WSL2)
+## État des tests (mesuré le 2026-12-03 en WSL2)
 
-- Suite nominale : **930 réussites** mesurées hors `tests/campaign`
+- Suite nominale : **936 réussites** mesurées hors `tests/campaign`
   (`pytest --ignore=tests/campaign -q`), dont 97 tests de régression
   (`tests/unit/test_regression.py`, `tests/integration/test_regression_pipeline.py`,
   `tests/integration/test_regression_generator.py`), 76 tests de classification
@@ -44,14 +44,14 @@ tests/     → unit/ et integration/
   cible du drift (`tests/unit/test_drift_target_exclusion.py`) et 21 tests de
   l'option `--positive-label` (`tests/integration/test_positive_label.py`) et
   4 tests du dossier de sortie du banc (`TestOutputDir` dans
-  `tests/integration/test_run_validation.py`).
+  `tests/integration/test_run_validation.py`) et 6 tests de concurrence de
+  `StateManager` (`tests/unit/test_state_manager_concurrency.py`).
 - Banc de validation : `python scripts/run_validation.py` écrit dans
   `runs/validation/` **seulement** avec `--update-reference` ; sans option, la
   sortie va dans `runs/validation_local/` (ignoré par git), ou dans `--out-dir DIR`.
-- Campagne `tests/campaign` : **12 tests**, dont **1 échec attendu** tant que le
-  correctif W2 n'est pas appliqué (mesuré : 1 échec, 11 réussites). Les tests
-  W1, W3, W4, W5 et W6 passent.
-- **W1, W3, W4, W5 et W6 sont corrigés** ; **W2 (concurrence) reste ouvert** :
-  voir `LIMITATIONS.md` §1 et §7, et `docs/RAPPORT_TESTS.md` §8 (statut mesuré
-  par exécution).
+- Campagne `tests/campaign` : **12 tests, 12 réussites** (mesuré le 2026-12-03).
+- **W1 à W6 sont tous corrigés** ; W2 (concurrence de `StateManager`) l'est
+  depuis le 2026-12-03 : verrou de thread + verrou de fichier `state.json.lock`
+  (laissé sur disque, ignoré par git via `*.json.lock`) et écriture atomique
+  (`os.replace`). Voir `LIMITATIONS.md` §7.2 et `docs/RAPPORT_TESTS.md` §8.
 - Ne jamais présenter un chiffre de test comme mesuré sans l'avoir exécuté.

@@ -38,16 +38,15 @@ réseau (W5). Preuve pré-correctif : `pytest tests/campaign -q` sur `HEAD` →
   conclut par `llm_unavailable_fallback`.
 
 **Preuve mesurée (2026-11-30, WSL2).** Après les correctifs W3/W4/W6 (voir §7),
-`pytest tests/campaign -q` → **11 réussites, 1 échec** (W2 seul) ; les 3 tests
-W1/W5 passent. `pytest --ignore=tests/campaign -q` → **722 réussites, 0 échec**
-(586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
-générateurs de données + 93 tests de reconnaissance de l'objectif, mesurés le
-2026-12-02).
+`pytest tests/campaign -q` donnait **11 réussites, 1 échec** (W2 seul) ; les 3
+tests W1/W5 passent. Depuis le correctif W2 (2026-12-03) : **12 réussites,
+0 échec**, et `pytest --ignore=tests/campaign -q` → **936 réussites, 0 échec**
+(détail au §7).
 Trois runs réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose
 non JSON, coupure réseau, `TypeError` interne).
 
-**Reste ouvert.** W2 seul (§7) : la robustesse concurrente de `StateManager`.
-La tolérance à la corruption de la Memory (W3/W4) est traitée ; la distinction
+**Plus rien d'ouvert dans la campagne.** W2 (robustesse concurrente de
+`StateManager`) est corrigé le 2026-12-03 (§7.2). La tolérance à la corruption de la Memory (W3/W4) est traitée ; la distinction
 panne réseau ↔ bug interne est observable dans la trace.
 
 ## 2. Coût LLM = estimation (mock), jamais mesuré en conditions réelles
@@ -181,26 +180,27 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 `runs/benchmark/openml_results_boosted.json`. Cela répond à la faiblesse
 « aucune validation publique » du rapport comparatif.
 
-## 7. Campagne de tests : W2 restant ouvert, W3/W4/W6 corrigés
+## 7. Campagne de tests : W2, W3, W4 et W6 corrigés
 
-**Statut mesuré le 2026-12-02 (WSL2).** `pytest tests/campaign -q` →
-**11 réussites, 1 échec** (W2). La suite nominale donne **930 réussites,
-0 échec** (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
+**Statut mesuré le 2026-12-03 (WSL2).** `pytest tests/campaign -q` →
+**12 réussites, 0 échec**. La suite nominale donne **936 réussites,
+0 échec** : les 930 mesurées le 2026-12-02 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
 la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
 76 tests de classification multi-classes + 97 tests de régression + 10 tests
 d'exclusion de la cible du drift + 21 tests de `--positive-label` + 4 tests du
-dossier de sortie du banc de validation).
-W1/W5 sont corrigés (§1) ; W3/W4/W6 le sont également (ci-dessous).
+dossier de sortie du banc de validation) + 6 tests de concurrence de
+`StateManager` (`tests/unit/test_state_manager_concurrency.py`).
+W1/W5 sont corrigés (§1) ; W2/W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30
 
 | # | Limite historique | Correctif appliqué |
 |---|---|---|
 | **W3** | `EventStore.get_all` faisait `json.loads` sans garde : une ligne corrompue rendait **toute** la trace illisible. | Chaque ligne est parsée dans un `try/except (ValueError, KeyError, TypeError)` ; la ligne fautive est **ignorée** et journalisée (`logging.warning`, numéro de ligne + fichier). Le fichier n'est **jamais** réécrit (trace append-only). `EventStore.replay`, `memory/replay.py` et le dashboard héritent de cette tolérance. |
-| **W4** | `StateManager._load` faisait `json.load` sans garde : un `state.json` tronqué cassait toute lecture d'état, donc le budget LLM. | `_load` renvoie un état vide et journalise l'incident. Sur le **chemin d'écriture** uniquement, le fichier corrompu est **copié** vers `state.json.corrupt` avant réécriture (jamais détruit). Une corruption ultérieure prend le premier suffixe libre (`state.json.corrupt.1`, `.2`, …) : la première sauvegarde n'est jamais écrasée. La lecture reste pure (aucun renommage), ce qui ne complique pas le futur verrou de W2. |
+| **W4** | `StateManager._load` faisait `json.load` sans garde : un `state.json` tronqué cassait toute lecture d'état, donc le budget LLM. | `_load` renvoie un état vide et journalise l'incident. Sur le **chemin d'écriture** uniquement, le fichier corrompu est **copié** vers `state.json.corrupt` avant réécriture (jamais détruit). Une corruption ultérieure prend le premier suffixe libre (`state.json.corrupt.1`, `.2`, …) : la première sauvegarde n'est jamais écrasée. La lecture reste pure (aucun renommage). Depuis W2, la copie se fait sous le verrou d'écriture. |
 | **W6** | `evaluate_result` passait `y_true`/`y_pred_proba` directement à sklearn : messages internes en anglais sur cible mono-classe ou longueurs incohérentes. | Deux gardes **avant** l'appel sklearn : longueurs différentes → `ValueError` explicite ; moins de deux classes dans `y_true` → `ValueError` explicite (messages en français). Le comportement pour des entrées valides est inchangé. |
 
-**Preuves.** Campagne : 11 réussites / 1 échec. Démonstrations exécutées :
+**Preuves.** Campagne (2026-11-30) : 11 réussites / 1 échec (W2, corrigé depuis). Démonstrations exécutées :
 `get_all` renvoie `["1", "3"]` sur une trace dont la ligne 2 est tronquée, sans
 réécrire le fichier ; `get_pipeline_state` renvoie `None` sur un `state.json`
 tronqué, puis `set_pipeline_state` réussit et crée `state.json.corrupt` (puis
@@ -209,16 +209,34 @@ tronqué, puis `set_pipeline_state` réussit et crée `state.json.corrupt` (puis
 différentes ...`. `replay_pipeline` et `dashboard.load_events` lisent la trace
 corrompue sans exception (2 événements sur 3).
 
-### 7.2 W2 — encore ouvert
+### 7.2 W2 — corrigé le 2026-12-03
 
-| # | Limite | Impact | État |
-|---|---|---|---|
-| **W2** | `StateManager` : read-modify-write non atomique, `_save` en `open("w")` (truncate), aucun verrou | Mises à jour perdues sous concurrence ; **budget LLM non garanti** (plafond d'appels) ; objectif « ~30 pipelines en parallèle » non tenu | Non corrigé |
+| # | Limite historique | Correctif appliqué |
+|---|---|---|
+| **W2** | `StateManager` : read-modify-write non atomique, `_save` en `open("w")` (truncate), aucun verrou. Mises à jour perdues sous concurrence (`len(data) == 1` au lieu de 30, plus des copies `.corrupt.N` parasites) ; budget LLM non garanti. | `set_pipeline_state` lit, modifie et écrit sous un même verrou ; `get_pipeline_state` lit sous ce verrou. Verrou double : `threading.Lock` par chemin (toutes les instances d'un processus) + verrou de fichier `state.json.lock` (`fcntl.flock` sous Linux, `msvcrt.locking` sous Windows). `_save` écrit `state.json.tmp` puis `os.replace` (atomique). Bibliothèque standard seulement ; format de `state.json`, API et gestion `.corrupt` inchangés. |
 
-Le test W2 échoue désormais sur la **perte de mises à jour** (`len(data) == 1`
-au lieu de 30), plus sur une exception de décodage : les correctifs W3/W4 ne
-masquent pas le défaut, ils le laissent apparaître tel qu'il est. Un verrou
-autour de `_load` + `_save` reste la correction attendue.
+**Preuves (2026-12-03, WSL2).** Test W2 : 20/20 exécutions vertes sur ext4 et
+20/20 sur `/mnt/c` (drvfs). `tests/unit/test_state_manager_concurrency.py` :
+4 processus × 25 écritures sans perte, 30 instances distinctes sans perte,
+aucun `.tmp` résiduel (y compris quand `os.replace` échoue), format octet pour
+octet identique, `.corrupt` créé une seule fois. Banc et run binaire réel
+identiques à `HEAD` hors latences, horodatages, identifiants et chemins. Latence
+d'une écriture d'état du même ordre qu'avant (≈ 0,3-0,4 ms sur ext4,
+≈ 16-22 ms sur `/mnt/c`).
+
+**Limites résiduelles.**
+- `state.json.lock` reste dans chaque dossier d'état : le supprimer après usage
+  ouvrirait une course entre processus. Il est ignoré par git (`*.json.lock`).
+- La branche Windows (`msvcrt`) n'a pas été exécutée : l'environnement officiel
+  est WSL (§0 de `CONTEXTE_PROJET_IGNIS.md`). Sous Windows, un lecteur externe
+  qui tient `state.json` ouvert (le dashboard, par exemple) peut faire échouer
+  `os.replace` (violation de partage).
+- Pas de `fsync` : l'atomicité protège des lecteurs concurrents et d'un crash du
+  processus, pas d'une coupure de courant.
+- `LLMClient._consume_one` fait encore un `get` puis un `set` (deux appels) : la
+  paire n'est pas atomique, mais un budget appartient à un seul `pipeline_id`,
+  donc à un seul run.
+- Aucun test de charge « 30 `main.py` en parallèle » au banc.
 
 ## 8. Export du modèle et prédiction — limites réelles
 
@@ -230,7 +248,7 @@ rejouable par `predict.py`. Les limites suivantes sont assumées et documentées
 | 8.1 | **Modèle ajusté sur 75 %** : le `Pipeline` exporté est ajusté sur la partition d'entraînement, jamais ré-entraîné sur 100 % après la mesure du hold-out. Quand le hold-out est ignoré (petit jeu), la partition d'entraînement est le jeu complet. | Les performances en production peuvent différer légèrement de `auc_test` (mesuré sur les 25 % non vus). |
 | 8.2 | **Classe positive par défaut = ordre alphabétique** (binaire) : sans option, `LabelEncoder` encode `1` la dernière classe triée. `--positive-label VALEUR` (CLI, binaire seulement, depuis le 2026-12-02) la choisit ; la carte porte alors `positive_class_source: "cli"` (absent = défaut). Pas de lecture dans l'objectif en langage naturel. En multi-classes, il n'y a pas de `positive_class` : la carte liste `classes` dans l'ordre des colonnes de `predict_proba`, et `predict.py` affiche une probabilité par classe et l'argmax. | Pour `{good, bad}`, la classe positive est `good` sauf `--positive-label bad`. L'inversion change le F1 ; l'AUC reste identique à 1 ulp près (ordre de sommation de `roc_auc_score`), la log-loss et les probabilités complémentaires à 1e-9 près (1e-6 pour XGBoost, calcul en float32). La source n'est pas tracée dans les événements. |
 | 8.3 | **Compatibilité liée à scikit-learn** : `model.joblib` est un *pickle* de `Pipeline`. `predict.py` compare `sklearn_version` mais ne peut pas garantir le comportement. | Une version différente produit un **avertissement**, pas un échec. Sécurité : un `.joblib` peut exécuter du code au chargement — n'ouvrir que des fichiers produits par soi-même. |
-| 8.4 | **W2 — état non protégé** : `StateManager` reste un *read-modify-write* sans verrou. | Export et prédiction sont prévus pour un usage **mono-processus** ; des runs concurrents sur le même `--store-dir` peuvent perdre des mises à jour d'état (§7.2). |
+| 8.4 | **W2 — corrigé (2026-12-03)** : `StateManager` sérialise ses écritures (verrou de thread + verrou de fichier) et écrit de façon atomique. | Des runs concurrents sur le même `--store-dir` ne perdent plus de mises à jour de `state.json` (§7.2). Le reste de l'export (`model.joblib`, `model_card.json`) n'est pas couvert par ce verrou. |
 
 L'export est déclenché pour tout run ayant entraîné un modèle (`PASS`,
 `PASS_WITH_RESERVE`, `FAIL`) et **jamais** après un `job_failed`. L'événement

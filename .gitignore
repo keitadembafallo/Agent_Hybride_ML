@@ -12,6 +12,9 @@ __pycache__/
 *.joblib
 *.corrupt
 *.corrupt.*
+# Verrou inter-processus de StateManager (state.json.lock) : laissé sur disque
+# volontairement, le supprimer ouvrirait une course entre processus.
+*.json.lock
 runs/export_check*/
 runs/w1_w5_proofs/
 runs/seed_check/

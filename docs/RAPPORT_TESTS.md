@@ -5,12 +5,14 @@
 > **reproductible** via un test minimal fourni dans `tests/campaign/`.
 > Date de la campagne initiale : 2026-07-09 · Python 3.14.5 · scikit-learn 1.9.0.
 >
-> **STATUT MESURÉ AU 2026-12-01 (WSL2).** Les correctifs **W1, W3, W4, W5 et W6
-> sont appliqués** ; **W2 reste ouvert**. `pytest tests/campaign -q` donne
-> **11 réussites et 1 échec** (W2). La suite nominale
-> `pytest --ignore=tests/campaign -q` donne **601 réussites, 0 échec**
-> (586 + 15 tests d'export de modèle et de `predict.py`). Preuve
-> pré-correctif sur `HEAD` : 9 échecs, 3 réussites. Les tests de
+> **STATUT MESURÉ AU 2026-12-03 (WSL2).** Les correctifs **W1 à W6 sont tous
+> appliqués** (W2 le 2026-12-03). `pytest tests/campaign -q` donne
+> **12 réussites, 0 échec**. La suite nominale
+> `pytest --ignore=tests/campaign -q` donne **936 réussites, 0 échec**
+> (930 mesurées le 2026-12-02 + 6 tests de concurrence de `StateManager`,
+> `tests/unit/test_state_manager_concurrency.py`). Preuve pré-correctif W2 sur
+> `HEAD` (2026-12-03) : 11 réussites, 1 échec. Preuve pré-correctif initiale :
+> 9 échecs, 3 réussites. Les tests de
 > `tests/campaign/` assertent le comportement **corrigé** et servent de
 > garde-fou de non-régression.
 
@@ -24,7 +26,7 @@
 | Couverture globale (branches incl.) | **87 %** (`--cov --cov-branch`) |
 | Couverture des **modules cœur** | planner 100 %, llm_client 100 %, response_validator 100 %, executor 100 %, evaluator 95 %, sklearn_adapter 96 %, memory 90–100 % |
 | Zones peu/non couvertes | `dashboard/app.py` **0 %**, `scripts/*` 67–75 %, `main.py` 82 % (boucle de correction + résilience partiellement) |
-| Nouveaux tests ajoutés (campagne) | **12** (`tests/campaign/`) — **11 verts** (W1, W3, W4, W5, W6, force S1, replay tolérant), **1 en échec attendu** (W2) |
+| Nouveaux tests ajoutés (campagne) | **12** (`tests/campaign/`) — **12 verts** depuis le 2026-12-03 (W1 à W6, force S1, replay tolérant) |
 | Points faibles trouvés | **6** (2 HIGH, 3 MEDIUM, 1 LOW) — dont **5 vrais bugs** et 1 aggravant une limitation documentée |
 | Forces vérifiées | déterminisme byte-exact, replay tolérant en mode répertoire, replay d'un pipeline inexistant sans crash, filtre catalogue LLM solide |
 
@@ -43,17 +45,15 @@ n'est couvert par `LIMITATIONS.md`.
 | # | Sévérité | Localisation | Scénario de repro | Observé vs attendu | Verdict |
 |---|---|---|---|---|---|
 | **W1** | **HIGH** | `planner/planner.py:141-161` + `main.py:306-314` | LLM joignable mais renvoie de la **prose** (JSON absent) | **Observé** : `InvalidLLMResponseException` remonte hors de `enhance` → **crash** de `run_correction_loop` (l'executor n'est même pas atteint). **Attendu** : dégradation gracieuse, « le pipeline ne crashe jamais ». | **VRAI BUG** (corrigé 2026-11-30) |
-| **W2** | **HIGH** | `memory/state_manager.py:14-27` | 30 threads écrivant le même `state.json` | **Observé** : **28/30 mises à jour perdues**, 13 threads lèvent `JSONDecodeError` (lecture d'un fichier en cours d'écriture). **Attendu** : ~30 pipelines en parallèle sans perte. | **VRAI BUG** |
+| **W2** | **HIGH** | `memory/state_manager.py:14-27` | 30 threads écrivant le même `state.json` | **Observé** : **28/30 mises à jour perdues**, 13 threads lèvent `JSONDecodeError` (lecture d'un fichier en cours d'écriture). **Attendu** : ~30 pipelines en parallèle sans perte. | **VRAI BUG** (corrigé 2026-12-03) |
 | **W3** | **MEDIUM-HIGH** | `memory/event_store.py:42-54` | 1 ligne tronquée au milieu de `events.jsonl` | **Observé** : `get_all()`/`replay()` lèvent `JSONDecodeError` → **toute la trace illisible**. Le loader **par répertoire** (`memory/replay.py:149`) tolère pourtant la même ligne → **incohérence**. **Attendu** : robustesse à une écriture interrompue. | **VRAI BUG** (corrigé 2026-11-30) |
 | **W4** | **MEDIUM** | `memory/state_manager.py:14-18` | `state.json` tronqué | **Observé** : `get_pipeline_state()` lève `JSONDecodeError` → **budget LLM illisible** pour tout pipeline. **Attendu** : lecture défensive. | **VRAI BUG** (corrigé 2026-11-30) |
 | **W5** | **MEDIUM** | `main.py:178-193` | Bug interne dont le nom de classe contient `Connection`/`Timeout`/`APIError` | **Observé** : `_is_llm_outage()` renvoie `True` → un **vrai bug logique est masqué** en repli réseau silencieux (faux positif par sous-chaîne). **Attendu** : ne classer en coupure que de vraies erreurs réseau. | **Aggrave la limitation #1** (corrigé 2026-11-30) |
 | **W6** | **LOW** | `evaluator/evaluator.py:349-360` | `evaluate_result` avec cible mono-classe ou longueurs `y_true`/`proba` différentes | **Observé** : `ValueError` sklearn **non gardée**. **Attendu** : validation d'entrée explicite (comme l'adaptateur qui garde « target must be binary »). | **VRAI BUG** (corrigé 2026-11-30) |
 
-Reproduction complète : `pytest tests/campaign -v` (12 tests — **11 verts, 1 en
-échec attendu** au 2026-11-30). Le seul test en échec **assert le comportement
-corrigé** de W2 et passera au vert quand le verrou sera ajouté. Les 11 verts
-couvrent W1/W3/W4/W5/W6 (corrigés), le replay tolérant par répertoire, les
-vraies erreurs réseau et le déterminisme.
+Reproduction complète : `pytest tests/campaign -v` (12 tests — **12 verts** au
+2026-12-03). Ils couvrent W1 à W6 (corrigés), le replay tolérant par répertoire,
+les vraies erreurs réseau et le déterminisme.
 
 ---
 
@@ -127,6 +127,20 @@ corrompent le même fichier.
 (`os.replace` d'un fichier temporaire) ; ou un StateManager par pipeline
 (sous-dossier par `pipeline_id`).
 
+**Correctif appliqué (2026-12-03).** Bibliothèque standard seulement.
+`set_pipeline_state` fait lecture, modification et écriture sous un même verrou ;
+`get_pipeline_state` lit sous ce verrou. Le verrou est double : un
+`threading.Lock` par chemin (partagé par toutes les instances du processus) et
+un verrou de fichier inter-processus sur `state.json.lock` (`fcntl.flock` sous
+Linux, `msvcrt.locking` sous Windows). `_save` écrit `state.json.tmp` puis
+`os.replace` : un lecteur ne voit jamais de fichier tronqué. Le fichier
+`state.json.lock` reste sur disque (le supprimer ouvrirait une course) et est
+ignoré par git (`*.json.lock`). Format, API et gestion `.corrupt` inchangés.
+Vérifié par `TestW2_*` (20/20 exécutions sur ext4 et sur `/mnt/c`) et par
+`tests/unit/test_state_manager_concurrency.py` (4 processus × 25 écritures,
+30 instances, aucun résidu `.tmp`, échec d'écriture sans perte, format, corruption).
+La branche `msvcrt` n'a pas été exécutée (environnement officiel WSL).
+
 ### W3 — Une ligne corrompue rend toute la trace illisible *(MEDIUM-HIGH, vrai bug)*
 
 `EventStore.get_all()` fait `json.loads(line)` **sans garde** (event_store.py:50).
@@ -166,8 +180,8 @@ l'incident. Sur le **chemin d'écriture** (`set_pipeline_state`), le fichier
 corrompu est **copié** vers `state.json.corrupt` avant réécriture ; une
 corruption ultérieure prend le premier suffixe libre (`.corrupt.1`, `.2`, …),
 donc la première sauvegarde n'est jamais écrasée. La lecture (`get`) reste pure :
-aucun renommage, ce qui ne complique pas le futur verrou de W2. Vérifié par
-`TestW4_*`.
+aucun renommage. Depuis le correctif W2 (2026-12-03), cette copie se fait sous
+le verrou d'écriture. Vérifié par `TestW4_*`.
 
 ### W5 — `_is_llm_outage` classe par sous-chaîne du nom de classe *(MEDIUM, aggrave la limitation #1)*
 
@@ -245,7 +259,7 @@ moins de deux classes → `ValueError` « ... une seule classe ... ; la cible do
 | `dashboard/app.py` | **0 %** | Aucune vérification automatisée de l'UI de trace (509 lignes). |
 | `scripts/inject_drift.py`, `inject_incident.py`, `run_validation.py` | 67–75 % | Chemins d'erreur des scripts d'observabilité peu exercés. |
 | `main.py` chemin résilience/boucle | 82 % | Branches de repli (`llm.unavailable`, ré-validation échouée) partielles. |
-| **Concurrence** | 0 test avant cette campagne | W2 : aucun test multi-pipelines n'existait — angle mort majeur vs objectif « 30 parallèle ». |
+| **Concurrence** | 0 test avant cette campagne ; couverte depuis le 2026-12-03 | W2 : `TestW2_*` (30 threads) et `tests/unit/test_state_manager_concurrency.py` (4 processus, 30 instances). Pas encore de test de charge concurrent au banc (30 `main.py` en parallèle). |
 | **Corruption I/O** | couverte par la campagne (W3/W4) | Robustesse jsonl/json de `EventStore`/`StateManager` désormais testée et corrigée. |
 | **Réponses LLM non-JSON via `enhance`** | 0 test | W1 : les tests injectent toujours du JSON valide ; la prose n'était jamais exercée à travers `enhance`. |
 
@@ -257,7 +271,7 @@ moins de deux classes → `ValueError` « ... une seule classe ... ; la cible do
    LLM non conformes : traiter `InvalidLLMResponseException` comme « rien de
    neuf » (arrêt propre) et la tracer (`planner.llm_enhance_error`). *Touche le
    cœur `planner` → à valider avant modif.*
-2. **(HIGH — W2)** Sérialiser/atomiser les écritures `StateManager` (verrou +
+2. **(HIGH — W2, corrigé le 2026-12-03)** Sérialiser/atomiser les écritures `StateManager` (verrou +
    `os.replace`) ou isoler l'état par pipeline. Ajouter un test de charge
    concurrent au banc. Indispensable pour l'objectif « 30 parallèle » et pour
    garantir le plafond de budget LLM.
@@ -280,27 +294,27 @@ moins de deux classes → `ValueError` « ... une seule classe ... ; la cible do
 # Suite complète + couverture branches
 python -m pytest --cov=. --cov-branch --cov-report=term-missing
 
-# Campagne : 12 tests — 11 verts, 1 échec attendu (W2)
+# Campagne : 12 tests — 12 verts (2026-12-03)
 python -m pytest tests/campaign -v
 ```
 
 Les tests de `tests/campaign/` **assertent le comportement corrigé** : au
-2026-11-30, W1/W3/W4/W5/W6 sont verts et le seul test W2 échoue encore. Ils
-servent donc de **garde-fou de non-régression** pour les corrections à venir.
+2026-12-03, W1 à W6 sont tous verts. Ils servent de **garde-fou de
+non-régression**.
 
 ---
 
-## 8. Statut des correctifs (mesuré au 2026-11-30)
+## 8. Statut des correctifs (mesuré au 2026-12-03)
 
 > Statut établi par **exécution en WSL2** : `pytest tests/campaign -q` →
-> 11 réussites, 1 échec (W2) ; `pytest --ignore=tests/campaign -q` →
-> 601 réussites (dont 15 tests d'export/prediction, 2026-12-01). Preuve
-> pré-correctif sur `HEAD` : 9 échecs, 3 réussites.
+> 12 réussites, 0 échec ; `pytest --ignore=tests/campaign -q` →
+> 936 réussites, 0 échec (2026-12-03). Avant le correctif W2 : 11 réussites,
+> 1 échec (W2). Preuve pré-correctif initiale sur `HEAD` : 9 échecs, 3 réussites.
 
 | # | Correctif attendu | Statut | Preuve dans le code |
 |---|---|---|---|
 | **W1** | Dégradation gracieuse sur réponse LLM non-JSON | **Appliqué (2026-11-30)** | `planner/planner.py` : `try/except InvalidLLMResponseException` autour de `validate_llm_suggestions` ; `llm/response_validator.py` convertit aussi une réponse non-chaîne en cette exception ; émission de `planner.llm_enhance_error` (`stage=validate_response`, `fallback=deterministic`) puis retour du plan courant. |
-| **W2** | Écriture `StateManager` atomique + sûreté concurrente | **Non appliqué** | `memory/state_manager.py` : read-modify-write, `_save` en `open("w")` (truncate), aucun verrou. |
+| **W2** | Écriture `StateManager` atomique + sûreté concurrente | **Appliqué (2026-12-03)** | `memory/state_manager.py` : `_locked()` = `threading.Lock` par chemin + verrou de fichier `state.json.lock` (`fcntl.flock` / `msvcrt.locking`) autour de lecture-modification-écriture et des lectures ; `_save` écrit `state.json.tmp` puis `os.replace`. |
 | **W3** | `EventStore.get_all` tolérant à une ligne corrompue | **Appliqué (2026-11-30)** | `memory/event_store.py` : parsing par ligne sous `try/except (ValueError, KeyError, TypeError)` ; ligne ignorée + `logging.warning` (numéro, fichier) ; fichier jamais réécrit. |
 | **W4** | `StateManager._load` tolérant à un JSON tronqué | **Appliqué (2026-11-30)** | `memory/state_manager.py` : `_load` renvoie `{}` + `logging.warning` ; sur écriture seulement, copie préalable vers `state.json.corrupt` (puis `.corrupt.N`), sans écraser la première sauvegarde. |
 | **W5** | `_is_llm_outage` classant par **type** d'exception | **Appliqué (2026-11-30)** | `main.py` : `isinstance` pour `ConnectionError`/`TimeoutError` + couple exact `(module, classe)` pour `openai`/`anthropic`/`httpx`/`httpcore` ; `_OutageAwareLLM.internal_error` + événement `llm.internal_error`. |
@@ -313,4 +327,6 @@ sont corrigés : une ligne de trace ou un `state.json` corrompu n'empêche plus 
 lecture, et le fichier d'état est conservé avant réécriture. W6 est corrigé : les
 entrées invalides produisent un message explicite. La promesse de non-crash est
 donc vérifiée sur ces cas par les tests de campagne et les runs de
-`runs/w1_w5_proofs/`. Seule la limite W2 (concurrence) reste ouverte.
+`runs/w1_w5_proofs/`. W2 est corrigé (2026-12-03) : plusieurs threads ou
+processus qui écrivent le même `state.json` ne perdent plus de mise à jour et ne
+le corrompent plus (verrou + `os.replace`, §3).

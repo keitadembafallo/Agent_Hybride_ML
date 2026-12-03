@@ -2,17 +2,70 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
+import sys
+import threading
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 _DEFAULT_PATH = Path("state.json")
 _logger = logging.getLogger(__name__)
+
+# Un verrou de thread par fichier d'état (chemin absolu normalisé), partagé par
+# toutes les instances du processus qui visent le même fichier.
+_THREAD_LOCKS: dict[str, threading.Lock] = {}
+_THREAD_LOCKS_GUARD = threading.Lock()
+
+
+def _thread_lock_for(path: Path) -> threading.Lock:
+    key = os.path.normcase(os.path.abspath(path))
+    with _THREAD_LOCKS_GUARD:
+        return _THREAD_LOCKS.setdefault(key, threading.Lock())
 
 
 class StateManager:
     def __init__(self, path: Path | str = _DEFAULT_PATH) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        # Fichier compagnon du verrou inter-processus. Il reste sur disque : le
+        # supprimer après usage ouvrirait une course (deux processus
+        # verrouilleraient deux fichiers différents). Ignoré par git (*.json.lock).
+        self._lock_path = self._path.with_name(self._path.name + ".lock")
+        self._thread_lock = _thread_lock_for(self._path)
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """Exclusion mutuelle entre threads (verrou de module) et entre
+        processus (verrou de fichier fcntl/msvcrt sur ``<state>.lock``)."""
+        with self._thread_lock:
+            with open(self._lock_path, "a+b") as lock_file:
+                fd = lock_file.fileno()
+                if sys.platform == "win32":
+                    lock_file.seek(0)
+                    while True:
+                        try:
+                            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                            break
+                        except OSError:  # LK_LOCK abandonne après ~10 s : on réessaie
+                            continue
+                    try:
+                        yield
+                    finally:
+                        lock_file.seek(0)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    try:
+                        yield
+                    finally:
+                        fcntl.flock(fd, fcntl.LOCK_UN)
 
     def _preserve_corrupt(self) -> Path | None:
         """Copie un state.json illisible vers un nom de sauvegarde libre.
@@ -72,13 +125,27 @@ class StateManager:
         return data
 
     def _save(self, data: dict) -> None:
-        with self._path.open("w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        """Écriture atomique : fichier temporaire voisin puis ``os.replace``.
+        Un lecteur voit l'ancien ou le nouveau contenu, jamais un fichier tronqué.
+        Appelée sous ``_locked()`` : un nom temporaire fixe suffit."""
+        tmp = self._path.with_name(self._path.name + ".tmp")
+        try:
+            with tmp.open("w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, self._path)
+        except BaseException:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
 
     def set_pipeline_state(self, pipeline_id: str, state: dict) -> None:
-        data = self._load(preserve_corrupt=True)
-        data[pipeline_id] = state
-        self._save(data)
+        with self._locked():
+            data = self._load(preserve_corrupt=True)
+            data[pipeline_id] = state
+            self._save(data)
 
     def get_pipeline_state(self, pipeline_id: str) -> dict | None:
-        return self._load().get(pipeline_id)
+        with self._locked():
+            return self._load().get(pipeline_id)

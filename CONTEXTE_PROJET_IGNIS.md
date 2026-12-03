@@ -48,19 +48,18 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **2 décembre 2026** : **930 réussites** avec
+- Vérification la plus récente, le **3 décembre 2026** : **936 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 97 tests de régression, 76 tests de classification
   multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
   `predict.py`, 28 tests de la CLI des générateurs de données, 93 tests de
-  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label` et 4 tests du dossier de sortie du banc) ; `pytest tests/campaign -q` conserve
-  **1 échec connu** (W2, concurrence), tous les autres tests de
-  `tests/campaign/test_campaign_weaknesses.py` passent. Ce n'est pas une erreur
-  d'installation.
-- Faiblesse identifiée et **encore ouverte** : accès concurrent de
-  `StateManager` (W2). Les corruptions de Memory (W3/W4) et la validation des
-  entrées ML (W6) sont corrigées, comme **W1** (réponse LLM non JSON) et **W5**
-  (classification des pannes LLM), vérifiés par exécution le 2026-11-30 (voir §8).
+  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label`, 4 tests du dossier de sortie du banc et 6 tests de concurrence de `StateManager`) ; `pytest tests/campaign -q` donne
+  **12 réussites, 0 échec**.
+- Les six faiblesses de la campagne sont corrigées : l'accès concurrent de
+  `StateManager` (**W2**, 2026-12-03 : verrou de thread + verrou de fichier
+  `state.json.lock` + écriture atomique `os.replace`), les corruptions de Memory
+  (W3/W4), la validation des entrées ML (W6), **W1** (réponse LLM non JSON) et
+  **W5** (classification des pannes LLM), vérifiés par exécution (voir §8).
 - Avant toute correction : inspecter les tests et le code concerné ; expliquer
   brièvement le changement ; appliquer le correctif minimal ; exécuter d'abord
   les tests ciblés, puis la suite complète ; signaler toute régression. Ne jamais
@@ -762,14 +761,14 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-02 en WSL2 : **930 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-03 en WSL2 : **936 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
 générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
 classification multi-classes + 97 tests de régression + 10 tests d'exclusion de
 la cible du drift + 21 tests de `--positive-label` + 4 tests du dossier de
-sortie du banc).
-La campagne contient **12 tests**, dont **1 échec attendu** (W2, concurrence) ;
-W1, W3, W4, W5 et W6 sont corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
+sortie du banc + 6 tests de concurrence de `StateManager`).
+La campagne contient **12 tests, tous verts** (2026-12-03) ; W1 à W6 sont
+corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
 `tests/integration/` et `tests/security/`.
 
@@ -804,6 +803,7 @@ Répartition indicative :
 | `unit/test_planner.py` | 27 | matching, défaut-deny |
 | `unit/test_template_loader.py` | 24 | chargement YAML |
 | `unit/test_memory.py` | 21 | EventStore / StateManager |
+| `unit/test_state_manager_concurrency.py` | 6 | W2 : processus et instances concurrents, écriture atomique, format, corruption |
 | `integration/test_full_pipeline.py` | 20 | E2E déterministe |
 | `integration/test_correction_loop.py` | 16 | conditions d'arrêt |
 | `unit/test_psi.py` / `test_drift_detection.py` | 14 / 12 | dérive |
@@ -837,8 +837,8 @@ confirmer** par `pytest --collect-only -q` en WSL2.
 Ces points sont **identifiés et documentés** (voir `LIMITATIONS.md`). Parmi les
 points **W1–W6** issus de la campagne, **W1, W3, W4, W5 et W6 sont corrigés**
 (vérifiés par exécution le 2026-11-30) ; **W2 (concurrence de `StateManager`)
-reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.md`
-§7.
+est corrigé depuis le 2026-12-03** (voir `docs/RAPPORT_TESTS.md` §8), détaillé
+dans `LIMITATIONS.md` §7.2.
 
 1. **W1/W5 corrigés — erreurs LLM et réponses invalides.** `planner.enhance`
    englobe désormais la validation dans un `try` qui attrape
@@ -907,10 +907,8 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
 11. **Réserve démontrée sur données fabriquées** : `PASS_WITH_RESERVE` est
     couvert par `runs/holdout_reserve_check`, avec CV à 1.0 et AUC test à 0.0 ;
     ce n'est pas une démonstration sur données réelles.
-12. **Campagne de faiblesses** : `tests/campaign` contient **1 échec connu**
-    (W2, concurrence de `StateManager`) et 11 réussites ; W1, W3, W4, W5 et W6
-    sont corrigés. La concurrence de `StateManager` n'est pas résolue par le
-    présent prototype.
+12. **Campagne de faiblesses** : `tests/campaign` donne **12 réussites,
+    0 échec** (2026-12-03) ; W1 à W6 sont corrigés.
 13. **Modèle exporté entraîné sur 75 % des données** : `model.joblib` est le
     `Pipeline` final ajusté sur la partition d'entraînement (le hold-out de 25 %
     n'est jamais utilisé pour l'ajustement). Quand le hold-out est ignoré (petit
@@ -926,10 +924,13 @@ reste ouvert** (voir `docs/RAPPORT_TESTS.md` §8), détaillé dans `LIMITATIONS.
     `sklearn_version` (carte) produit un avertissement, pas une garantie. Un
     `.joblib` peut aussi exécuter du code au chargement : n'ouvrir que des
     fichiers produits par soi-même.
-16. **État non protégé contre l'écriture concurrente (W2)** : `StateManager`
-    reste un *read-modify-write* sans verrou. L'export et `predict.py` sont
-    conçus pour un usage **mono-processus** ; plusieurs runs écrivant le même
-    `--store-dir` en parallèle peuvent perdre des mises à jour d'état.
+16. **Écriture concurrente de l'état (W2, corrigé le 2026-12-03)** :
+    `StateManager` sérialise lecture-modification-écriture (verrou de thread +
+    verrou de fichier `state.json.lock`, `fcntl`/`msvcrt`) et écrit de façon
+    atomique (`os.replace`). Limites résiduelles : `state.json.lock` reste sur
+    disque (ignoré par git), la branche Windows n'a pas été exécutée, pas de
+    `fsync`, et `model.joblib`/`model_card.json` ne sont pas protégés contre
+    deux runs simultanés sur le même `--store-dir` (voir `LIMITATIONS.md` §7.2).
 
 ---
 
