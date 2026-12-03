@@ -23,7 +23,7 @@
 
 | Indicateur | Valeur |
 |---|---|
-| Suite existante | **529 tests — 100 % passent** (`pytest`, 5 min 10 s) |
+| Suite existante | **529 tests — 100 % passent** (`pytest`, 5 min 10 s ; campagne initiale du 2026-07-09 ; état actuel : encadré ci-dessus) |
 | Couverture globale (branches incl.) | **87 %** (`--cov --cov-branch`) |
 | Couverture des **modules cœur** | planner 100 %, llm_client 100 %, response_validator 100 %, executor 100 %, evaluator 95 %, sklearn_adapter 96 %, memory 90–100 % |
 | Zones peu/non couvertes | `dashboard/app.py` **0 %**, `scripts/*` 67–75 %, `main.py` 82 % (boucle de correction + résilience partiellement) |

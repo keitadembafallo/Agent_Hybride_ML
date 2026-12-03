@@ -270,8 +270,9 @@ developpement/
   - Baseline : **LogisticRegression + RandomForest**, sélection du meilleur par AUC.
   - La cible est configurée par `--target NAME` (défaut `Churn`). Elle est retirée
     de `X` avant le prétraitement. Absente, elle produit `executor.job_failed`
-    avec son nom et les colonnes disponibles ; avec un nombre de classes différent
-    de deux, elle est refusée. Dans les deux cas, le CLI retourne `1`.
+    avec son nom et les colonnes disponibles ; avec le template binaire, un nombre
+    de classes différent de deux est refusé (bornes multi-classes et régression :
+    §4.2, §4.3). Dans les deux cas, le CLI retourne `1`.
   - Nettoyage robuste : `SimpleImputer` (médian/most_frequent), `OneHotEncoder`
     `handle_unknown='ignore'`, `LabelEncoder` sur la cible binaire. `LabelEncoder`
     trie les libellés : la classe encodée `1` est la classe positive ; le mapping
@@ -600,7 +601,8 @@ Copy-Item .env.example .env
 wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd '/mnt/c/Users/DELL/Documents/CURSUS UNIVERSITAIRE/STAGE/Projet_IGNIS/developpement' && /home/ubuntu/environnements/ignis/.venv-linux/bin/python main.py \"pipeline classification CSV\" --data chemin/vers/data.csv --target Fraude"
 ```
 
-- `--target NAME` désigne la colonne cible binaire ; son défaut est `Churn`.
+- `--target NAME` désigne la colonne cible (binaire, multi-classes §4.2 ou
+  régression §4.3) ; son défaut est `Churn`.
   Les noms contenant espaces ou accents sont acceptés.
 - L'objectif peut aussi porter la cible et le seuil d'AUC (voir §3.2) :
 
@@ -619,7 +621,8 @@ wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd '/mnt/c/Users/DELL/Documents/CURSU
   différentes dans l'objectif → message explicite, code `1`, aucune exécution.
 - Options : `--data PATH` (défaut `data.csv`), `--store-dir DIR` (où écrire
   `events.jsonl` / `state.json`, défaut dossier courant), `--target NAME` et
-  `--llm {off,openai,anthropic}` (défaut `off`). Avec un provider, le CLI vérifie
+  `--llm {off,openai,anthropic}` (défaut `off`) ; `--positive-label`, `--reference`
+  et `--halt-on-drift` sont décrites ci-dessous. Avec un provider, le CLI vérifie
   sa clé **et la présence du SDK** (`importlib.util.find_spec`, sans import) avant
   de planifier, annonce les seules données agrégées transmises, puis emploie
   `run_correction_loop` si la CV échoue. Sans clé ou sans SDK, il retourne `1` sans
@@ -639,8 +642,10 @@ wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd '/mnt/c/Users/DELL/Documents/CURSU
   XGBoost, calcul en float32), probabilités = 1 − les anciennes ; **le F1
   change** (c'est le F1 de la classe choisie).
 - Si la cible est absente, le message cite son nom et la liste des colonnes
-  disponibles. Si elle n'a pas exactement deux classes, le message indique le
-  nombre trouvé et le support binaire exclusif. Ces deux cas retournent `1`.
+  disponibles. Avec le template binaire, si elle n'a pas exactement deux classes,
+  le message indique le nombre trouvé et conseille d'ajouter `multiclasse` pour
+  3 classes ou plus (bornes multi-classes et régression : §4.2, §4.3). Ces deux
+  cas retournent `1`.
 - Sortie : affichage étape par étape (Planner → validation → exécution →
   évaluation) + résumé (`reason`, AUC CV, AUC test, recommandation,
   avertissements éventuels, meilleur modèle, appels LLM, latence).
@@ -820,14 +825,18 @@ Répartition indicative :
 
 | Fichier | Tests | Couvre |
 |---|---|---|
+| `security/test_adversarial.py` | 94 | injections non conformes |
+| `unit/test_objective_parsing.py` | 80 | reconnaissance de l'objectif (normalisation, synonymes, seuil, cible) |
+| `unit/test_regression.py` | 73 | régression : template, bornes, métriques R²/RMSE/MAE |
+| `unit/test_multiclass.py` | 50 | multi-classes : template, bornes, AUC OvR macro |
 | `unit/test_response_validator.py` | 43 | filtrage catalogue, rejets |
 | `unit/test_llm_client.py` | 40 | budget, coût, providers |
 | `unit/test_evaluator.py` | 38 | validation plan, métriques |
-| `security/test_adversarial.py` | 38 | injections non conformes |
 | `integration/test_hybrid_mode.py` | 38 | boucle de correction complète |
 | `unit/test_replay.py` | 37 | reconstruction de trace |
 | `unit/test_executor.py` | 36 | dispatch, job_failed |
-| `unit/test_planner.py` | 27 | matching, défaut-deny |
+| `unit/test_planner.py` | 28 | matching, défaut-deny |
+| `integration/test_dataset_generators.py` | 28 | CLI des générateurs (`--seed`, `--n-rows`, `--out`) |
 | `unit/test_template_loader.py` | 24 | chargement YAML |
 | `unit/test_memory.py` | 21 | EventStore / StateManager |
 | `unit/test_state_manager_concurrency.py` | 6 | W2 : processus et instances concurrents, écriture atomique, format, corruption |
@@ -835,28 +844,31 @@ Répartition indicative :
 | `integration/test_correction_loop.py` | 16 | conditions d'arrêt |
 | `unit/test_psi.py` / `test_drift_detection.py` | 14 / 12 | dérive |
 | `unit/test_drift_target_exclusion.py` | 10 | cible exclue du drift |
-| `integration/test_cli_drift.py` | 21 (collectés) | dérive CLI opt-in : `--reference`, `--halt-on-drift` (code 3), cible jamais surveillée, refus code 1, replay/dashboard |
-| `integration/test_positive_label.py` | 21 (collectés) | `--positive-label` : inversion, refus, cible 0/1, cohérence `--target`, `predict.py` |
+| `integration/test_cli_drift.py` | 21 | dérive CLI opt-in : `--reference`, `--halt-on-drift` (code 3), cible jamais surveillée, refus code 1, replay/dashboard |
+| `integration/test_positive_label.py` | 21 | `--positive-label` : inversion, refus, cible 0/1, cohérence `--target`, `predict.py` |
+| `integration/test_multiclass_pipeline.py` / `test_multiclass_generator.py` | 15 / 11 | multi-classes de bout en bout, générateur |
+| `integration/test_regression_pipeline.py` / `test_regression_generator.py` | 13 / 11 | régression de bout en bout, générateur |
+| `integration/test_objective_cli.py` | 13 | objectif via le CLI |
 | `unit/test_event_bus.py` | 13 | pub/sub |
 | `integration/test_drift_incident.py` / `test_incident_replay.py` | 9 / 9 | scénarios |
 | `integration/test_run_validation.py` / `test_validation_suite.py` | 12 / 8 | banc (dont dossier de sortie) |
 | `integration/test_resilience.py` | 6 | coupure LLM |
 | `integration/test_adversarial.py` | 5 | injections E2E |
 | `unit/test_sklearn_adapter_enrichments.py` | 11 | idempotence enrichissements |
-| `unit/test_holdout_verdict.py` | 8 | split, hold-out, verdict, avertissement et code de sortie |
+| `unit/test_holdout_verdict.py` | 15 | split, hold-out, verdict, avertissement et code de sortie |
 | `integration/test_configurable_target.py` | 9 | `--target`, mapping, erreurs et adaptateur FLAML |
-| `unit/test_codegen_fallback.py` | 11 | fallback code-gen borné (`code_guard`) |
+| `unit/test_codegen_fallback.py` | 15 | fallback code-gen borné (`code_guard`) |
 | `unit/test_flaml_adapter.py` | 6 | adaptateur FLAML (non sélectionné par le CLI) |
 | `integration/test_cli_llm.py` | 11 | activation LLM via le CLI (clients simulés) |
 | `integration/test_model_export.py` | 8 | export `model.joblib`, champs de carte, `model_exported`, hybride, FAIL/réserve |
 | `integration/test_predict_cli.py` | 7 | `predict.py` : JSON/CSV, SHA-256, avertissements de verdict/version |
+| `campaign/test_campaign_weaknesses.py` | 12 | campagne W1–W6 (hors suite nominale) |
 
-Ce tableau est indicatif. Les nombres indiqués sont des **occurrences de
-`def test_`** relevées par lecture du code, et non des tests collectés (la
-paramétrisation peut augmenter le total). Total relevé : **30 fichiers**
-(341 unit, 148 integration, 38 security, 12 campagne) ; les 15 tests d'export et
-de `predict.py` sont comptés dans `integration`. Cette répartition est **à
-confirmer** par `pytest --collect-only -q` en WSL2.
+Les nombres sont des tests **collectés** par `pytest --collect-only -q`
+(WSL2, 2026-12-03 ; la paramétrisation est comptée). Total : **43 fichiers,
+969 tests** (572 unit, 291 integration, 94 security, 12 campagne), soit 957
+hors campagne ; les 15 tests d'export et de `predict.py` sont comptés dans
+`integration`.
 
 ---
 

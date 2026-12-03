@@ -8,6 +8,10 @@
 > session). Les affirmations non revérifiées sont **signalées** ci-dessous et
 > accompagnées de leur citation source ; à traiter comme « sourcé, à reconfirmer ».
 > La synthèse finale a été rédigée manuellement à partir du matériel vérifié.
+>
+> **État au 2026-12-03** : le périmètre compte désormais trois templates
+> (binaire, multi-classes, régression) et un benchmark public existe
+> (`docs/BENCHMARK_IGNIS.md`) ; le texte ci-dessous reflète la date du rapport.
 
 ---
 

@@ -119,7 +119,7 @@ le constat cité est qu'ils **ne rejouent pas** leurs décisions à l'identique.
 | Garde-fou avant action | Manque reconnu (VeriGuard émergent) | **Natif (Evaluator)** |
 | Auditabilité / rejeu décision | Quasi absente | **Native (event-sourcing)** |
 | Qualité modèle (benchmark public) | ✅ chiffrée | ✅ **désormais chiffrée (voir §4)** |
-| Périmètre | Full-pipeline, multimodal | Tabulaire binaire, mono-template |
+| Périmètre | Full-pipeline, multimodal | Tabulaire (binaire, multi-classes, régression), trois templates |
 
 ---
 
@@ -172,7 +172,8 @@ que des rivaux. C'est amorcé :
 ## 6. Ce qu'il reste à assumer (honnêteté de soutenance)
 
 Le narratif est fort mais borné — l'assumer **renforce** la crédibilité :
-- **Périmètre étroit** : classification tabulaire binaire, un seul template. C'est
+- **Périmètre étroit** : tabulaire, trois templates (binaire, multi-classes,
+  régression), choix par mot-clé explicite. C'est
   une **posture de sécurité** (défaut-deny), pas un oubli — étendre = ajouter des
   templates, sans toucher au moteur.
 - **Fallback code-gen mocké** : l'architecture (garde-fou + bac à sable + trace)
