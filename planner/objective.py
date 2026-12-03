@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 # Historical keywords of tabular_classification_v1, matched as WHOLE WORDS of the
 # normalised objective ("roc" no longer matches "broccoli", "auc" no longer
-# matches "sauce").  One of them is still sufficient alone (LIMITATIONS.md §5).
+# matches "sauce").  One of them is still sufficient alone.
 LEGACY_KEYWORDS: tuple[str, ...] = (
     "classification",
     "classify",

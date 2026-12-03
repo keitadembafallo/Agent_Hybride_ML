@@ -15,7 +15,7 @@
 > du `TargetEncoder`, `tests/unit/test_target_encoder_seed.py` et
 > `tests/integration/test_target_encoder_seed_cli.py` + 10 tests de la règle de
 > non-dégradation de la boucle LLM, `tests/integration/test_revert_degrading_suggestion.py` :
-> une suggestion qui fait baisser la CV est annulée, voir `LIMITATIONS.md` §9 ;
+> une suggestion qui fait baisser la CV est annulée ;
 > sur `HEAD`, 6 de ces 10 tests échouent). Preuve pré-correctif W2 sur
 > `HEAD` (2026-12-03) : 11 réussites, 1 échec. Preuve pré-correctif initiale :
 > 9 échecs, 3 réussites. Les tests de
@@ -41,8 +41,7 @@ reproductible**. Les faiblesses se concentrent aux **frontières I/O et au chemi
 hybride LLM** : (a) une réponse LLM banale (de la prose) **crashe** la boucle de
 correction ; (b) la couche Memory (StateManager/EventStore) **n'a aucune sûreté
 concurrente ni tolérance à la corruption**, ce qui contredit l'objectif « ~30
-pipelines en parallèle » et la promesse d'observabilité. Aucun de ces points
-n'est couvert par `LIMITATIONS.md`.
+pipelines en parallèle » et la promesse d'observabilité.
 
 ---
 

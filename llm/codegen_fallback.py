@@ -7,8 +7,8 @@ feature engineering, mais ce code est **filtré par une politique explicite**
 (``evaluator.code_guard``) AVANT toute exécution, puis exécuté dans un **namespace
 restreint** (aucun import, builtins sûrs seulement).
 
-État (câblage + mock). Aucune clé API n'étant disponible dans le projet
-(cf. LIMITATIONS §2), le LLM est **mocké** — exactement comme le reste des tests
+État (câblage + mock). Aucune clé API n'étant disponible dans le projet,
+le LLM est **mocké** — exactement comme le reste des tests
 du dépôt. L'architecture, elle, est complète et réelle : garde-fou statique,
 bac à sable d'exécution, traçabilité via l'EventBus. Brancher un vrai client
 (OpenAI/Anthropic) se réduit à remplacer ``MockCodegenLLM`` par un client qui

@@ -24,3 +24,8 @@ runs/multiclass/*
 !runs/multiclass/make_dataset.py
 runs/regression/*
 !runs/regression/make_dataset.py
+
+# Documents de travail locaux, non publiés
+LIMITATIONS.md
+CONTEXTE_PROJET_IGNIS.md
+CLAUDE.md

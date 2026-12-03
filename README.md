@@ -14,9 +14,6 @@ dans `events.jsonl` puis rejouable.
 - **Memory** (`memory/`) : trace append-only `events.jsonl`, état `state.json`, rejeu en lecture seule.
 - **EventBus** (`bus/`) : seul canal entre les composants (pub/sub en mémoire).
 
-Détails, boucle de correction LLM et glossaire des événements :
-[CONTEXTE_PROJET_IGNIS.md](CONTEXTE_PROJET_IGNIS.md) (§3, §4, §9).
-
 ## Installation
 
 Prérequis : Linux ou WSL2 (Ubuntu-24.04), Python ≥ 3.11 (vérifié avec 3.12.3)
@@ -29,9 +26,6 @@ Aucune clé API n'est nécessaire : sans `--llm`, l'agent n'appelle aucun LLM.
 Pour l'activer, copier `.env.example` en `.env` et y mettre `OPENAI_API_KEY` ou
 `ANTHROPIC_API_KEY`, puis installer le SDK (`pip install openai` ou
 `pip install anthropic`).
-
-L'environnement de développement de référence est l'interpréteur WSL décrit au
-§0 de [CONTEXTE_PROJET_IGNIS.md](CONTEXTE_PROJET_IGNIS.md).
 
 ## Démarrage rapide
 
@@ -84,8 +78,6 @@ python runs/regression/make_dataset.py --out /tmp/agent-demo/reg.csv
 python main.py "régression cible Montant" --data /tmp/agent-demo/reg.csv --store-dir /tmp/agent-demo/reg
 ```
 
-Règles complètes : [CONTEXTE_PROJET_IGNIS.md](CONTEXTE_PROJET_IGNIS.md) §3.2, §4.2, §4.3.
-
 ## Options de `main.py`
 
 Résumé de `python main.py --help` :
@@ -126,7 +118,6 @@ pytest tests/campaign -q            # campagne de faiblesses W1 à W6 (séparée
 
 Mesuré le 2026-12-03 sous WSL2 (Python 3.12.3) : **971 réussites, 0 échec**
 pour la suite nominale, **12 réussites, 0 échec** pour la campagne. Détail par fichier :
-[CONTEXTE_PROJET_IGNIS.md](CONTEXTE_PROJET_IGNIS.md) §7 et
 [docs/RAPPORT_TESTS.md](docs/RAPPORT_TESTS.md).
 
 ## Limites principales
@@ -136,8 +127,6 @@ pour la suite nominale, **12 réussites, 0 échec** pour la campagne. Détail pa
 - Le périmètre se limite à trois templates tabulaires (binaire, multi-classes, régression) ; tout autre objectif est refusé par conception.
 - `model.joblib` est un pickle : ne charger que des fichiers produits par soi-même ou de source sûre.
 - Le profilage et l'encodage des étiquettes portent encore sur tout le jeu avant la séparation train/test (aucune variable explicative n'est transformée à ce stade).
-
-Liste complète et perspectives : [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Contexte
 

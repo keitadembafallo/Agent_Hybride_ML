@@ -180,7 +180,7 @@ Le narratif est fort mais borné — l'assumer **renforce** la crédibilité :
   est réelle et testée, mais le LLM est mocké — brancher un vrai client se réduit
   à implémenter `generate_code`.
 - **Coût réel encore non mesuré** : le coût LLM reste une estimation mock tant
-  qu'aucune clé API n'est fournie (cf. [`LIMITATIONS.md`](../LIMITATIONS.md) §2).
+  qu'aucune clé API n'est fournie.
 
 ---
 
