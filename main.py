@@ -26,7 +26,14 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
 from bus.event_bus import Event, EventBus
-from evaluator.evaluator import EvalReport, EvalStatus, Evaluator
+from evaluator.evaluator import (
+    DRIFT_HALT_THRESHOLD,
+    DRIFT_THRESHOLD,
+    EvalReport,
+    EvalStatus,
+    Evaluator,
+    build_reference_snapshot,
+)
 from evaluator.multiclass_metrics import AUC_METRIC as MULTICLASS_AUC_METRIC
 from evaluator.multiclass_metrics import weak_classes as _weak_classes
 from executor.adapters.sklearn_adapter import (
@@ -152,6 +159,10 @@ def _build_components(
         "executor.model_exported",
         "evaluator.eval_done",
         "evaluator.test_eval_done",
+        # Published only when --reference is given (drift check, opt-in).
+        "evaluator.drift_detected",
+        "evaluator.drift_halt",
+        "pipeline.drift_checked",
         "llm.call_attempted",
         "llm.call_logged",
         "llm.suggestions_rejected",
@@ -183,13 +194,21 @@ def run_pipeline(
     llm_provider: str = "off",
     llm_client=None,
     positive_label: str | None = None,
+    reference_path: Path | None = None,
+    halt_on_drift: bool = False,
 ) -> int:
     """
     Run the deterministic pipeline, optionally entering the existing correction
     loop after a failed CV report.  ``llm_client`` is test-only dependency
     injection; the CLI never exposes a simulation option.  ``positive_label``
     (binary only) is the target value encoded as the positive class.
+    ``reference_path`` (opt-in) enables the PSI drift check before training;
+    ``halt_on_drift`` stops the run (exit code 3) on a strong drift.
     """
+    if halt_on_drift and reference_path is None:
+        _err("--halt-on-drift requires --reference PATH (reference CSV).")
+        return 1
+
     if llm_provider != "off" and llm_client is None:
         missing_key = _missing_llm_api_key(llm_provider)
         if missing_key:
@@ -214,10 +233,11 @@ def run_pipeline(
         )
 
     cli_target = None if isinstance(target, _DefaultTarget) else target
+    resolved_target = _preresolve_target(objective, cli_target)
     # The keyword is passed only when the option is given, so callers that
     # replace _build_components with the historical 3-argument form still work.
     bus, store, state, planner, evaluator, executor = _build_components(
-        data_path, store_dir, _preresolve_target(objective, cli_target),
+        data_path, store_dir, resolved_target,
         **({} if positive_label is None else {"positive_label": positive_label}),
     )
     events_before = len(store.get_all())
@@ -263,6 +283,17 @@ def run_pipeline(
 
     _ok("Plan structure is valid — all constraints coherent")
 
+    # ── Step 2b: Drift check (opt-in, before any training) ────────────────────
+    drift_state: dict = {}
+    if reference_path is not None:
+        code, drift_state = _check_drift(
+            bus=bus, evaluator=evaluator, state=state, plan=plan,
+            data_path=data_path, reference_path=Path(reference_path),
+            target=resolved_target, halt_on_drift=halt_on_drift,
+        )
+        if code is not None:
+            return code
+
     # ── Step 3: Execute ───────────────────────────────────────────────────────
     _header("Step 3 — Executor: run")
     result = executor.run(plan)
@@ -279,6 +310,7 @@ def run_pipeline(
             evaluator=evaluator, executor=executor, plan=plan, result=result,
             llm_provider=llm_provider, llm_client=llm_client,
             store_dir=store_dir, t_start=t_start, events_before=events_before,
+            drift_state=drift_state,
         )
 
     models = result.data.get("models", {})
@@ -301,6 +333,7 @@ def run_pipeline(
         "target_classes": result.data.get("target_classes"),
         "best_model": result.data.get("best_model"),
         "models": {k: {"auc": v["auc"], "log_loss": v["log_loss"]} for k, v in models.items()},
+        **drift_state,  # empty without --reference: state unchanged
     })
 
     # ── Step 4: Evaluate result ───────────────────────────────────────────────
@@ -395,6 +428,114 @@ def run_pipeline(
     return exit_code_for_verdict(final.verdict)
 
 
+# ── Drift check (opt-in: --reference) ─────────────────────────────────────────
+
+_EVENT_DRIFT_CHECKED = "pipeline.drift_checked"
+DRIFT_HALT_EXIT_CODE = 3
+
+
+def _read_csv_for_drift(path: Path, what: str):
+    """Read a CSV for the drift check; None (message printed) when unreadable."""
+    import pandas as pd
+
+    if not path.is_file():
+        _err(f"{what} file not found: {path}")
+        return None
+    try:
+        return pd.read_csv(path)
+    except (OSError, UnicodeDecodeError, ValueError,
+            pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+        _err(f"Cannot read {what.lower()} file {path}: {type(exc).__name__}: {exc}")
+        return None
+
+
+def _check_drift(
+    *, bus: EventBus, evaluator: Evaluator, state: StateManager, plan: Plan,
+    data_path: Path, reference_path: Path, target: str, halt_on_drift: bool,
+) -> tuple[int | None, dict]:
+    """PSI drift of the run data against a reference CSV, BEFORE training.
+
+    Monitored columns (automatic): numeric columns of the reference, minus the
+    resolved target, minus degenerate ones (fewer than 10 distinct values),
+    that are present and numeric in the run data.  Returns ``(exit_code, {})``
+    to stop the run (1: unusable reference/data, 3: drift halt), else
+    ``(None, {"drift_detected": bool, "drift_features": [...]})``.
+    """
+    from pandas.api.types import is_numeric_dtype
+
+    _header("Step 2b — Evaluator: detect_drift")
+    ref_df = _read_csv_for_drift(reference_path, "Reference")
+    if ref_df is None:
+        return 1, {}
+    current = _read_csv_for_drift(data_path, "Data")
+    if current is None:
+        return 1, {}
+
+    snapshot = build_reference_snapshot(ref_df, target_col=target)
+    monitored = [
+        c for c in snapshot["features"]
+        if c in current.columns and is_numeric_dtype(current[c])
+    ]
+    if not monitored:
+        _err(
+            "No column in common between the reference and the data that can be "
+            "monitored (numeric, at least 10 distinct values in the reference, "
+            f"target '{target}' excluded) — drift check impossible."
+        )
+        return 1, {}
+
+    report = evaluator.detect_drift(
+        current, snapshot, plan.pipeline_id, continuous_cols=monitored,
+        halt_on_drift=halt_on_drift, target_col=target,
+    )
+    missing = [c for c in snapshot["features"] if c not in monitored]
+    bus.publish(Event(type=_EVENT_DRIFT_CHECKED, source="orchestrator", payload={
+        "pipeline_id": plan.pipeline_id,
+        "drift_detected": report.has_drift,
+        "features": list(report.drifted_features),
+        "max_feature": report.max_feature,
+        "max_psi": report.max_psi,
+        "psi": dict(report.per_feature),
+        "monitored": monitored,
+        "excluded": list(report.excluded_features),
+        "missing": missing,
+        "target_col": target,
+        "threshold": DRIFT_THRESHOLD,
+        "halt_on_drift": halt_on_drift,
+        "halt_threshold": DRIFT_HALT_THRESHOLD,
+        "halted": report.halted,
+        "reference": str(reference_path),
+    }))
+
+    _info(f"Reference        : {reference_path} ({snapshot['n_rows']} rows)")
+    _info(f"Monitored columns: {', '.join(monitored)} (target '{target}' excluded)")
+    if report.excluded_features or missing:
+        _info(f"Not monitored    : {sorted(set(report.excluded_features) | set(missing))}")
+    for col in monitored:
+        flag = "  ← drift" if col in report.drifted_features else ""
+        _info(f"  {col:25s} PSI={report.per_feature[col]:.4f}{flag}")
+    features = list(report.drifted_features)
+    if not report.has_drift:
+        _ok(f"No drift (max PSI {report.max_psi:.4f} < {DRIFT_THRESHOLD})")
+    elif report.halted:
+        _err(
+            f"Drift halt: {features}, max PSI {report.max_psi:.4f} >= "
+            f"{DRIFT_HALT_THRESHOLD} — run stopped before training "
+            f"(exit code {DRIFT_HALT_EXIT_CODE})."
+        )
+        state.set_pipeline_state(plan.pipeline_id, {
+            "status": "drift_halt", "drift_detected": True,
+            "drift_features": features,
+        })
+        return DRIFT_HALT_EXIT_CODE, {}
+    else:
+        _err(
+            f"WARNING: drift detected on {features} (PSI >= {DRIFT_THRESHOLD}, "
+            f"max {report.max_feature}={report.max_psi:.4f}) — run continues."
+        )
+    return None, {"drift_detected": report.has_drift, "drift_features": features}
+
+
 # ── Regression (tabular_regression_v1) ────────────────────────────────────────
 
 def _metric_label(plan) -> str:
@@ -430,6 +571,7 @@ def _fmt_opt(value) -> str:
 def _run_regression_tail(
     *, bus, store, state, planner, evaluator, executor, plan, result,
     llm_provider, llm_client, store_dir, t_start, events_before,
+    drift_state: dict | None = None,
 ) -> int:
     """Steps 3 (report) and 4, bounded correction loop, single hold-out and
     summary for a regression plan.  Same components, same events and same
@@ -451,6 +593,7 @@ def _run_regression_tail(
         "best_model": data.get("best_model"),
         "models": {k: {"r2": v["r2"], "rmse": v["rmse"], "mae": v["mae"]}
                    for k, v in models.items()},
+        **(drift_state or {}),  # empty without --reference: state unchanged
     })
 
     _header("Step 4 — Evaluator: evaluate_result")
@@ -760,6 +903,8 @@ def _conclude_with_holdout(
             "target_stats": (export or {}).get("target_stats")
             or result_data.get("target_stats"),
         })
+    if "drift_features" in existing:  # only when --reference was given
+        card["drift_features"] = existing["drift_features"]
     if store_dir is not None:
         store_dir.mkdir(parents=True, exist_ok=True)
         (store_dir / "model_card.json").write_text(
@@ -1165,6 +1310,30 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "Default: the last value in alphabetical order"
         ),
     )
+    parser.add_argument(
+        "--reference",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Opt-in data drift check (PSI) before training: CSV of reference "
+            "data compared with --data. Monitored columns: numeric columns of "
+            "the reference with at least 10 distinct values, present and "
+            "numeric in --data, never the target. A column with PSI >= 0.2 is "
+            "reported (console, events.jsonl, model card drift_detected / "
+            "drift_features) and the run continues. Missing or unreadable "
+            "file, or no monitorable column in common: exit code 1 before any "
+            "training. Without this option no drift is computed"
+        ),
+    )
+    parser.add_argument(
+        "--halt-on-drift",
+        action="store_true",
+        help=(
+            "With --reference only: stop the run before training when the max "
+            "PSI is >= 0.3 (evaluator.drift_halt event, no model, no card), "
+            "exit code 3. Without --reference: exit code 1"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -1179,6 +1348,8 @@ def main(argv: list[str] | None = None, *, llm_client=None) -> None:
         llm_provider=args.llm,
         llm_client=llm_client,
         positive_label=args.positive_label,
+        reference_path=None if args.reference is None else Path(args.reference),
+        halt_on_drift=args.halt_on_drift,
     )
     sys.exit(code)
 

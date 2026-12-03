@@ -8,9 +8,10 @@
 > **STATUT MESURÉ AU 2026-12-03 (WSL2).** Les correctifs **W1 à W6 sont tous
 > appliqués** (W2 le 2026-12-03). `pytest tests/campaign -q` donne
 > **12 réussites, 0 échec**. La suite nominale
-> `pytest --ignore=tests/campaign -q` donne **936 réussites, 0 échec**
+> `pytest --ignore=tests/campaign -q` donne **957 réussites, 0 échec**
 > (930 mesurées le 2026-12-02 + 6 tests de concurrence de `StateManager`,
-> `tests/unit/test_state_manager_concurrency.py`). Preuve pré-correctif W2 sur
+> `tests/unit/test_state_manager_concurrency.py` + 21 tests du contrôle de
+> dérive opt-in du CLI, `tests/integration/test_cli_drift.py`). Preuve pré-correctif W2 sur
 > `HEAD` (2026-12-03) : 11 réussites, 1 échec. Preuve pré-correctif initiale :
 > 9 échecs, 3 réussites. Les tests de
 > `tests/campaign/` assertent le comportement **corrigé** et servent de
@@ -308,7 +309,8 @@ non-régression**.
 
 > Statut établi par **exécution en WSL2** : `pytest tests/campaign -q` →
 > 12 réussites, 0 échec ; `pytest --ignore=tests/campaign -q` →
-> 936 réussites, 0 échec (2026-12-03). Avant le correctif W2 : 11 réussites,
+> 957 réussites, 0 échec (2026-12-03, dont 21 tests du contrôle de dérive
+> CLI). Avant le correctif W2 : 11 réussites,
 > 1 échec (W2). Preuve pré-correctif initiale sur `HEAD` : 9 échecs, 3 réussites.
 
 | # | Correctif attendu | Statut | Preuve dans le code |

@@ -48,12 +48,12 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **3 décembre 2026** : **936 réussites** avec
+- Vérification la plus récente, le **3 décembre 2026** : **957 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 97 tests de régression, 76 tests de classification
   multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
   `predict.py`, 28 tests de la CLI des générateurs de données, 93 tests de
-  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label`, 4 tests du dossier de sortie du banc et 6 tests de concurrence de `StateManager`) ; `pytest tests/campaign -q` donne
+  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label`, 4 tests du dossier de sortie du banc, 6 tests de concurrence de `StateManager` et 21 tests du contrôle de dérive CLI) ; `pytest tests/campaign -q` donne
   **12 réussites, 0 échec**.
 - Les six faiblesses de la campagne sont corrigées : l'accès concurrent de
   `StateManager` (**W2**, 2026-12-03 : verrou de thread + verrou de fichier
@@ -183,11 +183,13 @@ developpement/
   timestamp UTC automatiques.
 - `EventBus.subscribe(type, callback)` / `publish(event)` — pub/sub in-memory
   synchrone. Chaque abonné d'un type reçoit l'événement.
-- L'orchestrateur abonne l'`EventStore.append` à une liste **explicite de 16 types**
+- L'orchestrateur abonne l'`EventStore.append` à une liste **explicite de 22 types**
   d'événements métier (`main.py`, `_build_components`) → les décisions qui
-  traversent le bus **sur ces types** sont persistées. Les événements de dérive
-  (`evaluator.drift_detected` / `drift_halt`) et de code-gen (`llm.codegen_*`) **ne
-  figurent pas** dans cette liste : ils sont émis mais non persistés par le CLI.
+  traversent le bus **sur ces types** sont persistées. Depuis le 2026-12-03, la
+  liste comprend les événements de dérive (`evaluator.drift_detected`,
+  `evaluator.drift_halt`, `pipeline.drift_checked`), publiés seulement avec
+  `--reference` (§6.2). Les événements de code-gen (`llm.codegen_*`) **n'y
+  figurent pas** : ils sont émis mais non persistés par le CLI.
 
 ### 3.2 Planner (`planner/planner.py`)
 
@@ -642,8 +644,32 @@ wsl -d Ubuntu-24.04 -u ubuntu -- bash -lc "cd '/mnt/c/Users/DELL/Documents/CURSU
 - Sortie : affichage étape par étape (Planner → validation → exécution →
   évaluation) + résumé (`reason`, AUC CV, AUC test, recommandation,
   avertissements éventuels, meilleur modèle, appels LLM, latence).
+- **Dérive des données (opt-in)** : `--reference REF.csv` compare `--data` à un CSV
+  de référence (PSI) **après la validation du plan et avant l'entraînement**
+  (« Step 2b »).
+  - Colonnes surveillées : les numériques de la référence à au moins 10 valeurs
+    distinctes, présentes et numériques dans `--data`, **jamais la cible
+    résolue** (`--target` > objectif > `Churn`).
+  - Une colonne à PSI ≥ 0,2 déclenche un `WARNING` sur stderr et
+    `evaluator.drift_detected`, et la carte porte `drift_detected: true` et
+    `drift_features` ; le run continue jusqu'au verdict.
+  - `--halt-on-drift` ajoute l'arrêt avant entraînement si le PSI max est ≥ 0,3
+    (`evaluator.drift_halt`, ni modèle ni carte, `state.json`
+    `status: drift_halt`, **code 3**).
+  - Chaque contrôle est tracé par `pipeline.drift_checked`, même sans dérive.
+  - Code `1` avant l'entraînement si la référence est absente ou illisible, si
+    aucune colonne surveillable n'est commune, ou si `--halt-on-drift` est donné
+    sans `--reference`.
+  - Sans `--reference`, rien n'est calculé et la carte garde
+    `drift_detected: null`.
+
+  ```powershell
+  python main.py "pipeline churn CSV classification" --data courant.csv --reference reference.csv
+  python main.py "pipeline churn CSV classification" --data courant.csv --reference reference.csv --halt-on-drift
+  ```
 - Codes de sortie : `0` (`PASS`), `2` (`PASS_WITH_RESERVE`), `1` (`FAIL` ou
-  erreur d'exécution).
+  erreur d'exécution), `3` (arrêt préventif sur dérive, seulement avec
+  `--halt-on-drift`).
 
 Générer un jeu de données de démonstration :
 ```powershell
@@ -761,12 +787,13 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-03 en WSL2 : **936 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-03 en WSL2 : **957 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
 générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
 classification multi-classes + 97 tests de régression + 10 tests d'exclusion de
 la cible du drift + 21 tests de `--positive-label` + 4 tests du dossier de
-sortie du banc + 6 tests de concurrence de `StateManager`).
+sortie du banc + 6 tests de concurrence de `StateManager` + 21 tests du
+contrôle de dérive opt-in du CLI, `tests/integration/test_cli_drift.py`).
 La campagne contient **12 tests, tous verts** (2026-12-03) ; W1 à W6 sont
 corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -808,6 +835,7 @@ Répartition indicative :
 | `integration/test_correction_loop.py` | 16 | conditions d'arrêt |
 | `unit/test_psi.py` / `test_drift_detection.py` | 14 / 12 | dérive |
 | `unit/test_drift_target_exclusion.py` | 10 | cible exclue du drift |
+| `integration/test_cli_drift.py` | 21 (collectés) | dérive CLI opt-in : `--reference`, `--halt-on-drift` (code 3), cible jamais surveillée, refus code 1, replay/dashboard |
 | `integration/test_positive_label.py` | 21 (collectés) | `--positive-label` : inversion, refus, cible 0/1, cohérence `--target`, `predict.py` |
 | `unit/test_event_bus.py` | 13 | pub/sub |
 | `integration/test_drift_incident.py` / `test_incident_replay.py` | 9 / 9 | scénarios |
@@ -859,10 +887,13 @@ dans `LIMITATIONS.md` §7.2.
    Étiqueté sans ambiguïté ; `real_cost_usd: null` = point d'extension.
 3. **Dérive : PSI seulement, KS non implémenté** (point d'extension commenté,
    aucune fabrication).
-4. **Dérive démontrée par injection**, pas encore câblée automatiquement dans le
-   flux nominal de `run_pipeline` (extension directe, sans changement d'archi).
-   Les événements `evaluator.drift_detected` / `drift_halt` **ne sont pas abonnés**
-   dans `main.py` : le CLI ne les persiste pas.
+4. **Dérive câblée dans le CLI en opt-in** (`--reference`, `--halt-on-drift`,
+   voir §6.2), avec ses événements persistés. Ce qui reste (`LIMITATIONS.md` §4) :
+   - la référence est fournie à la main, sans snapshot automatique d'un run à
+     l'autre ;
+   - seules les colonnes numériques non dégénérées sont surveillées ;
+   - la comparaison porte sur le fichier entier avant le split ;
+   - les seuils 0,2 et 0,3 sont fixes.
 5. **Périmètre : trois templates** (`tabular_classification_v1` binaire,
    `tabular_multiclass_v1` multi-classes, voir §4.2, et `tabular_regression_v1`,
    voir §4.3 ; les deux derniers ne sont choisis que par un mot-clé explicite).
@@ -945,7 +976,8 @@ dans `LIMITATIONS.md` §7.2.
 | `executor.job_failed` | executor | échec : `pipeline_id`, `target`, `target_classes: null`, `step`, `action`, `error` |
 | `evaluator.eval_done` | evaluator | CV : `pipeline_id`, `target`, `target_classes`, `status`, `auc`, `f1`, `log_loss`, `threshold`. En multi-classes seulement, en plus : `task: multiclass`, `auc_metric: roc_auc_ovr_macro`, `auc_per_class` (`auc` = AUC OvR macro, `f1` = F1 macro). |
 | `evaluator.test_eval_done` | evaluator | mesure unique après la dernière CV et la boucle : `pipeline_id`, `auc_cv`, `auc_test`, `f1_test`, `logloss_test`, `train_size`, `test_size`, `holdout_skipped`, `holdout_reason`, `gap`. Cet événement ne porte pas actuellement `target`. En multi-classes seulement, en plus : `task`, `auc_metric`, `auc_per_class_test`. |
-| `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension). **Non abonnés** dans `main.py` : le CLI ne les persiste pas (seuls les scripts les écrivent). |
+| `evaluator.drift_detected` / `drift_halt` | evaluator | dérive PSI (alerte / suspension) : `pipeline_id`, `features`, `psi`, `threshold` (ou `halt_threshold`), `max_feature`, `max_psi`. Persistés par le CLI depuis le 2026-12-03, publiés seulement avec `--reference` (`drift_halt` : seulement avec `--halt-on-drift`). |
+| `pipeline.drift_checked` | orchestrator | un par contrôle de dérive CLI (`--reference`), même sans dérive : `drift_detected`, `features`, `max_feature`, `max_psi`, `psi`, `monitored`, `excluded`, `missing`, `target_col`, `threshold`, `halt_on_drift`, `halt_threshold`, `halted`, `reference`. |
 | `planner.llm_call_requested` | planner | intention d'appel LLM (avant budget) |
 | `planner.llm_enhance_error` | planner | réponse LLM invalide (`stage=validate_response`) ; `error`, `fallback=deterministic` (W1) |
 | `llm.call_attempted` | llm | tentative persistée avant que le SDK fournisseur traite le prompt (`provider`, prompt, plafond de tokens) |
@@ -997,7 +1029,8 @@ Une carte réelle contient les champs suivants :
 | `auc_cv`, `auc_test`, `f1_test`, `logloss_test` | métriques CV et hold-out (`null` si hold-out ignoré). |
 | `train_size`, `test_size`, `holdout_skipped` | tailles réellement évaluées et état du hold-out. |
 | `best_model`, `llm_calls`, `suggestions_appliquees` | modèle retenu et historique de correction. |
-| `drift_detected`, `seuil`, `random_state` | état de dérive disponible, seuil AUC et seed. |
+| `drift_detected`, `seuil`, `random_state` | état de dérive, seuil AUC et seed. `drift_detected` vaut `null` sans `--reference`, `true` ou `false` avec. |
+| `drift_features` | **seulement avec `--reference`** : colonnes à PSI ≥ 0,2, triées (`[]` si aucune dérive). Absent sinon. |
 | `model_file` | nom du fichier exporté (`model.joblib`), dans le même dossier que la carte. |
 | `model_sha256` | SHA-256 du fichier `model.joblib`, vérifié par `predict.py` avant toute prédiction. |
 | `sklearn_version` | version de scikit-learn utilisée pour l'entraînement (comparée à celle de l'inférence). |

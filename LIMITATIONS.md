@@ -40,7 +40,7 @@ réseau (W5). Preuve pré-correctif : `pytest tests/campaign -q` sur `HEAD` →
 **Preuve mesurée (2026-11-30, WSL2).** Après les correctifs W3/W4/W6 (voir §7),
 `pytest tests/campaign -q` donnait **11 réussites, 1 échec** (W2 seul) ; les 3
 tests W1/W5 passent. Depuis le correctif W2 (2026-12-03) : **12 réussites,
-0 échec**, et `pytest --ignore=tests/campaign -q` → **936 réussites, 0 échec**
+0 échec**, et `pytest --ignore=tests/campaign -q` → **957 réussites, 0 échec**
 (détail au §7).
 Trois runs réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose
 non JSON, coupure réseau, `TypeError` interne).
@@ -64,26 +64,54 @@ clé sera fournie. Le coût n'est **pas** comptabilisé comme une métrique mesu
 Kolmogorov–Smirnov mentionné dans le dossier est laissé comme **point d'extension
 commenté**, volontairement non mélangé au PSI. Aucune fabrication de KS.
 
-## 4. Dérive démontrée par injection, pas câblée dans le flux nominal
+## 4. Dérive : branchée dans le CLI en opt-in (`--reference`)
 
-`detect_drift` est exercé via `scripts/inject_drift.py` et la catégorie C du banc
-(référence persistée + données décalées). Il n'est pas encore branché
-automatiquement dans `main.run_pipeline` (création de référence sur un run nominal,
-contrôle au run suivant). Extension directe possible sans changement d'architecture.
+**Limite levée (2026-12-03).** `main.py` calcule la dérive quand on lui donne
+`--reference <csv>`. Le contrôle (« Step 2b — Evaluator: detect_drift ») a lieu
+**après la validation du plan et avant tout entraînement**. Le snapshot PSI est
+construit en mémoire sur le CSV de référence, puis comparé au CSV du run
+(`--data`, fichier entier, avant le split).
 
-**Précision vérifiée (2026-11-22).** Le CLI ne persiste même pas les événements de
-dérive : `_build_components` (`main.py`) abonne `EventStore.append` à une liste
-explicite de 16 types qui **n'inclut ni** `evaluator.drift_detected` **ni**
-`evaluator.drift_halt`. Une dérive calculée dans le flux nominal serait donc
-**calculée mais non tracée** tant que cet abonnement n'est pas complété.
+- **Colonnes surveillées** (choix automatique) : les colonnes numériques de la
+  référence, sans la cible résolue du run (`--target` > objectif > `Churn`, passée
+  en `target_col`), sans les colonnes dégénérées (moins de 10 valeurs distinctes),
+  et présentes et numériques dans `--data`.
+- **Par défaut, la dérive est signalée sans arrêter le run.** Une colonne à PSI
+  ≥ 0,2 produit un `WARNING` sur stderr et l'événement
+  `evaluator.drift_detected`. La carte porte `drift_detected: true` et
+  `drift_features`, et le run va jusqu'au verdict.
+- Avec **`--halt-on-drift`**, un PSI max ≥ 0,3 arrête le run avant l'entraînement
+  avec le **code de sortie 3**. Il émet `evaluator.drift_halt`, n'écrit ni modèle
+  ni carte, et `state.json` passe à `status: drift_halt`.
+- Chaque contrôle est tracé par `pipeline.drift_checked`, avec les colonnes
+  surveillées et le PSI de chacune, même sans dérive.
+  `evaluator.drift_detected`, `evaluator.drift_halt` et `pipeline.drift_checked`
+  sont abonnés dans `_build_components`.
+- **Refus en code 1, avant l'entraînement**, dans quatre cas : référence absente,
+  référence illisible, aucune colonne surveillable en commun, `--halt-on-drift`
+  sans `--reference`.
+- **Sans l'option, rien n'est calculé.** La carte garde `drift_detected: null` et
+  les sorties sont identiques à celles d'avant ce câblage. Les trois types
+  abonnés ne sont publiés que par ce contrôle.
+
+**Ce qui reste :**
+- la référence est fournie à la main : aucun snapshot n'est créé automatiquement
+  sur un run nominal pour être réutilisé au run suivant (`ReferenceStore` n'est pas
+  utilisé par le CLI) ;
+- PSI seulement (§3) ;
+- colonnes numériques non dégénérées seulement : les colonnes catégorielles et les
+  entiers à moins de 10 valeurs distinctes ne sont pas surveillés ;
+- comparaison sur le fichier entier avant le split ;
+- seuils fixes (0,2 / 0,3), non configurables depuis la CLI ;
+- la référence est relue et re-binnée à chaque run.
 
 **Cible exclue du drift (2026-12-02).** `build_reference_snapshot` et
 `detect_drift` acceptent `target_col` : la cible du run n'est jamais snapshotée
 ni comparée, quelle que soit la tâche (binaire, multi-classes, régression) et
 quel que soit son nom. Passée explicitement dans la liste surveillée, elle est
 retirée avec un `UserWarning`, sans plantage ; présente dans un ancien snapshot,
-elle est ignorée. Le banc passe `target_col="Churn"`. Le futur câblage dans
-`main.run_pipeline` devra passer la cible résolue (`--target` > objectif >
+elle est ignorée. Le banc passe `target_col="Churn"`. Le câblage de
+`main.run_pipeline` (ci-dessus) passe la cible résolue (`--target` > objectif >
 `Churn`). Reste une limite distincte : le profilage et l'encodage des étiquettes
 portent sur le dataset complet avant le split (`CONTEXTE_PROJET_IGNIS.md`,
 limites connues, point 10).
@@ -183,13 +211,14 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 ## 7. Campagne de tests : W2, W3, W4 et W6 corrigés
 
 **Statut mesuré le 2026-12-03 (WSL2).** `pytest tests/campaign -q` →
-**12 réussites, 0 échec**. La suite nominale donne **936 réussites,
+**12 réussites, 0 échec**. La suite nominale donne **957 réussites,
 0 échec** : les 930 mesurées le 2026-12-02 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
 la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
 76 tests de classification multi-classes + 97 tests de régression + 10 tests
 d'exclusion de la cible du drift + 21 tests de `--positive-label` + 4 tests du
 dossier de sortie du banc de validation) + 6 tests de concurrence de
-`StateManager` (`tests/unit/test_state_manager_concurrency.py`).
+`StateManager` (`tests/unit/test_state_manager_concurrency.py`) + 21 tests du
+contrôle de dérive opt-in du CLI (`tests/integration/test_cli_drift.py`).
 W1/W5 sont corrigés (§1) ; W2/W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30
