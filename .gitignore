@@ -29,3 +29,10 @@ runs/regression/*
 LIMITATIONS.md
 CONTEXTE_PROJET_IGNIS.md
 CLAUDE.md
+
+# Fichiers temporaires
+*.log
+.coverage
+/events.jsonl
+/state.json
+/state.json.lock
