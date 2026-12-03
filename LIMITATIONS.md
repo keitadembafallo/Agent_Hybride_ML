@@ -40,7 +40,7 @@ réseau (W5). Preuve pré-correctif : `pytest tests/campaign -q` sur `HEAD` →
 **Preuve mesurée (2026-11-30, WSL2).** Après les correctifs W3/W4/W6 (voir §7),
 `pytest tests/campaign -q` donnait **11 réussites, 1 échec** (W2 seul) ; les 3
 tests W1/W5 passent. Depuis le correctif W2 (2026-12-03) : **12 réussites,
-0 échec**, et `pytest --ignore=tests/campaign -q` → **957 réussites, 0 échec**
+0 échec**, et `pytest --ignore=tests/campaign -q` → **961 réussites, 0 échec**
 (détail au §7).
 Trois runs réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose
 non JSON, coupure réseau, `TypeError` interne).
@@ -150,9 +150,6 @@ MAE en complément (voir `CONTEXTE_PROJET_IGNIS.md` §4.3). Limites assumées :
 - `predict.py` signale une prédiction hors de `[min, max]` d'entraînement mais
   ne la borne pas.
 - `FLAMLAdapter` refuse la régression.
-- `TargetEncoder` (suggestion `target_encoding_high_cardinality`) est construit
-  sans `random_state` (comportement existant, aussi en classification) : son
-  découpage interne n'est pas figé.
 
 **Reconnaissance de l'objectif (2026-12-02).** L'objectif est normalisé (casse,
 accents, ponctuation), accepte des synonymes FR/EN, et peut porter un seuil d'AUC
@@ -200,6 +197,20 @@ Les boosters sont configurés **mono-thread et déterministes** (`n_jobs=1`,
 `tree_method="hist"` côté XGBoost) — cohérent avec la thèse de reproductibilité
 d'IGNIS : on échange la vitesse parallèle contre un résultat stable au rejeu.
 
+**`TargetEncoder` figé (2026-12-03).** La suggestion
+`target_encoding_high_cardinality` passe à `TargetEncoder` un découpage figé en
+`cv=` : `StratifiedKFold` en classification, `KFold` en régression, 5 plis,
+`shuffle=True`, `random_state=42` (constante `RANDOM_STATE` de l'adaptateur),
+soit le découpage que construisait son `cv=5` par défaut. Son cross-fitting
+interne est donc figé. Deux runs identiques avec la suggestion donnent les mêmes
+valeurs encodées, la même AUC (ou R²) et le même `model_sha256`, en binaire,
+multi-classes et régression (`tests/unit/test_target_encoder_seed.py`,
+`tests/integration/test_target_encoder_seed_cli.py`). Les runs sans la
+suggestion ne changent pas. Le paramètre `random_state` de `TargetEncoder`,
+déprécié en scikit-learn 1.9, n'est pas utilisé : aucun `FutureWarning`.
+Un splitter n'est accepté en `cv=` que depuis scikit-learn 1.9 (version
+installée : 1.9.1).
+
 **Chiffre public associé.** `scripts/run_openml_benchmark.py` mesure l'AUC
 (5-fold CV, seeds figés) sur un sous-ensemble binaire de l'AutoML Benchmark
 d'OpenML / OpenML-CC18. Dernière mesure (mode `boosted`, 10 datasets) :
@@ -211,14 +222,16 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 ## 7. Campagne de tests : W2, W3, W4 et W6 corrigés
 
 **Statut mesuré le 2026-12-03 (WSL2).** `pytest tests/campaign -q` →
-**12 réussites, 0 échec**. La suite nominale donne **957 réussites,
+**12 réussites, 0 échec**. La suite nominale donne **961 réussites,
 0 échec** : les 930 mesurées le 2026-12-02 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
 la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
 76 tests de classification multi-classes + 97 tests de régression + 10 tests
 d'exclusion de la cible du drift + 21 tests de `--positive-label` + 4 tests du
 dossier de sortie du banc de validation) + 6 tests de concurrence de
 `StateManager` (`tests/unit/test_state_manager_concurrency.py`) + 21 tests du
-contrôle de dérive opt-in du CLI (`tests/integration/test_cli_drift.py`).
+contrôle de dérive opt-in du CLI (`tests/integration/test_cli_drift.py`) + 4 tests
+de graine du `TargetEncoder` (`tests/unit/test_target_encoder_seed.py`,
+`tests/integration/test_target_encoder_seed_cli.py`).
 W1/W5 sont corrigés (§1) ; W2/W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30

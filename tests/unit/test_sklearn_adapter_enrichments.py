@@ -184,7 +184,7 @@ class TestVersionGuard:
     def test_target_encoder_presence_matches_version(self):
         major, minor = (int(p) for p in sklearn.__version__.split(".")[:2])
         present = "target_encoding_high_cardinality" in supported_suggestions()
-        assert present == ((major, minor) >= (1, 3))
+        assert present == ((major, minor) >= (1, 9))
 
 
 # ── Baseline path unchanged ───────────────────────────────────────────────────

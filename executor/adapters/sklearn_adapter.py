@@ -154,11 +154,12 @@ def _sklearn_at_least(major: int, minor: int) -> bool:
     return installed >= (major, minor)
 
 
-# TargetEncoder (cross-fitting, no leakage) only exists from scikit-learn 1.3.
-# If the installed version is older we DROP the suggestion from the registry
-# rather than silently upgrading sklearn — the orchestrator can detect this and
-# warn. (Here sklearn is 1.9.0, so it is present.)
-_TARGET_ENCODER_AVAILABLE = _sklearn_at_least(1, 3)
+# TargetEncoder (cross-fitting, no leakage) exists from scikit-learn 1.3, but it
+# accepts a seeded CV splitter as ``cv`` (used below for reproducibility) only
+# from 1.9.  If the installed version is older we DROP the suggestion from the
+# registry rather than silently upgrading sklearn — the orchestrator can detect
+# this and warn. (Here sklearn is 1.9.1, so it is present.)
+_TARGET_ENCODER_AVAILABLE = _sklearn_at_least(1, 9)
 
 _SUGGESTION_REGISTRY: dict[str, tuple[str, Any]] = {
     "log_transform_skewed_features": (
@@ -186,8 +187,11 @@ if _TARGET_ENCODER_AVAILABLE:
 
     _SUGGESTION_REGISTRY["target_encoding_high_cardinality"] = (
         _KIND_CAT,
-        # TargetEncoder cross-fits internally → no target leakage.
-        lambda: TargetEncoder(),
+        # TargetEncoder cross-fits internally → no target leakage.  Seeded
+        # splitter, as built by its default cv=5 (KFold for a continuous target).
+        lambda regression=False: TargetEncoder(cv=(KFold if regression else StratifiedKFold)(
+            n_splits=5, shuffle=True, random_state=RANDOM_STATE,
+        )),
     )
 
 # Canonical application order for numeric transforms (deterministic regardless of
@@ -431,7 +435,8 @@ class SklearnAdapter:
             cat_pipeline = Pipeline([
                 ("imputer", SimpleImputer(strategy="most_frequent")),
                 ("target_encoding_high_cardinality", _SUGGESTION_REGISTRY
-                 ["target_encoding_high_cardinality"][1]()),
+                 ["target_encoding_high_cardinality"][1](
+                     self._ctx.get("_task") == TASK_REGRESSION)),
             ])
         else:
             cat_pipeline = Pipeline([

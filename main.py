@@ -1024,7 +1024,7 @@ def run_correction_loop(
     llm_client = _OutageAwareLLM(llm_client)
 
     # Only suggestions this adapter can actually apply (respects the sklearn guard:
-    # e.g. target_encoding is absent on sklearn < 1.3).
+    # e.g. target_encoding is absent on sklearn < 1.9).
     supported = supported_suggestions()
     dropped = [c for c in catalog if c not in supported]
     if dropped:

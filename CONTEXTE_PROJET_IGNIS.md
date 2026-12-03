@@ -48,12 +48,12 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **3 décembre 2026** : **957 réussites** avec
+- Vérification la plus récente, le **3 décembre 2026** : **961 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 97 tests de régression, 76 tests de classification
   multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
   `predict.py`, 28 tests de la CLI des générateurs de données, 93 tests de
-  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label`, 4 tests du dossier de sortie du banc, 6 tests de concurrence de `StateManager` et 21 tests du contrôle de dérive CLI) ; `pytest tests/campaign -q` donne
+  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label`, 4 tests du dossier de sortie du banc, 6 tests de concurrence de `StateManager`, 21 tests du contrôle de dérive CLI et 4 tests de graine du `TargetEncoder`) ; `pytest tests/campaign -q` donne
   **12 réussites, 0 échec**.
 - Les six faiblesses de la campagne sont corrigées : l'accès concurrent de
   `StateManager` (**W2**, 2026-12-03 : verrou de thread + verrou de fichier
@@ -102,7 +102,7 @@ atteindre la qualité cible.
 ## 2. Stack technique
 
 - **Python 3.11+** (validé sous **3.14.5**)
-- **scikit-learn** (1.3+ pour `TargetEncoder`), **pandas**, **numpy**, **optuna**
+- **scikit-learn** (1.9+ pour `TargetEncoder`), **pandas**, **numpy**, **optuna**
 - **pytest** pour tous les tests
 - **streamlit** pour le dashboard de trace
 - **python-dotenv** pour les clés API
@@ -792,13 +792,15 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-03 en WSL2 : **957 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-03 en WSL2 : **961 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
 générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
 classification multi-classes + 97 tests de régression + 10 tests d'exclusion de
 la cible du drift + 21 tests de `--positive-label` + 4 tests du dossier de
 sortie du banc + 6 tests de concurrence de `StateManager` + 21 tests du
-contrôle de dérive opt-in du CLI, `tests/integration/test_cli_drift.py`).
+contrôle de dérive opt-in du CLI, `tests/integration/test_cli_drift.py` +
+4 tests de graine du `TargetEncoder`, `tests/unit/test_target_encoder_seed.py` et
+`tests/integration/test_target_encoder_seed_cli.py`).
 La campagne contient **12 tests, tous verts** (2026-12-03) ; W1 à W6 sont
 corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -855,6 +857,7 @@ Répartition indicative :
 | `integration/test_resilience.py` | 6 | coupure LLM |
 | `integration/test_adversarial.py` | 5 | injections E2E |
 | `unit/test_sklearn_adapter_enrichments.py` | 11 | idempotence enrichissements |
+| `unit/test_target_encoder_seed.py` / `integration/test_target_encoder_seed_cli.py` | 3 / 1 | `TargetEncoder` figé : deux runs identiques avec la suggestion → mêmes encodages, AUC/R², `model_sha256` (binaire, multi-classes, régression ; CLI binaire) |
 | `unit/test_holdout_verdict.py` | 15 | split, hold-out, verdict, avertissement et code de sortie |
 | `integration/test_configurable_target.py` | 9 | `--target`, mapping, erreurs et adaptateur FLAML |
 | `unit/test_codegen_fallback.py` | 15 | fallback code-gen borné (`code_guard`) |
@@ -865,8 +868,8 @@ Répartition indicative :
 | `campaign/test_campaign_weaknesses.py` | 12 | campagne W1–W6 (hors suite nominale) |
 
 Les nombres sont des tests **collectés** par `pytest --collect-only -q`
-(WSL2, 2026-12-03 ; la paramétrisation est comptée). Total : **43 fichiers,
-969 tests** (572 unit, 291 integration, 94 security, 12 campagne), soit 957
+(WSL2, 2026-12-03 ; la paramétrisation est comptée). Total : **45 fichiers,
+973 tests** (575 unit, 292 integration, 94 security, 12 campagne), soit 961
 hors campagne ; les 15 tests d'export et de `predict.py` sont comptés dans
 `integration`.
 

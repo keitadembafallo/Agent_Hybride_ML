@@ -29,7 +29,7 @@ tests/     → unit/ et integration/
 
 ## État des tests (mesuré le 2026-12-03 en WSL2)
 
-- Suite nominale : **957 réussites** mesurées hors `tests/campaign`
+- Suite nominale : **961 réussites** mesurées hors `tests/campaign`
   (`pytest --ignore=tests/campaign -q`), dont 97 tests de régression
   (`tests/unit/test_regression.py`, `tests/integration/test_regression_pipeline.py`,
   `tests/integration/test_regression_generator.py`), 76 tests de classification
@@ -47,7 +47,10 @@ tests/     → unit/ et integration/
   `tests/integration/test_run_validation.py`) et 6 tests de concurrence de
   `StateManager` (`tests/unit/test_state_manager_concurrency.py`) et 21 tests
   du contrôle de dérive opt-in du CLI (`tests/integration/test_cli_drift.py`,
-  `--reference` / `--halt-on-drift`, code de sortie 3).
+  `--reference` / `--halt-on-drift`, code de sortie 3) et 4 tests de graine du
+  `TargetEncoder` (`tests/unit/test_target_encoder_seed.py`,
+  `tests/integration/test_target_encoder_seed_cli.py` : deux runs identiques avec
+  `target_encoding_high_cardinality` donnent le même `model_sha256`).
 - Banc de validation : `python scripts/run_validation.py` écrit dans
   `runs/validation/` **seulement** avec `--update-reference` ; sans option, la
   sortie va dans `runs/validation_local/` (ignoré par git), ou dans `--out-dir DIR`.
