@@ -40,7 +40,7 @@ réseau (W5). Preuve pré-correctif : `pytest tests/campaign -q` sur `HEAD` →
 **Preuve mesurée (2026-11-30, WSL2).** Après les correctifs W3/W4/W6 (voir §7),
 `pytest tests/campaign -q` donnait **11 réussites, 1 échec** (W2 seul) ; les 3
 tests W1/W5 passent. Depuis le correctif W2 (2026-12-03) : **12 réussites,
-0 échec**, et `pytest --ignore=tests/campaign -q` → **961 réussites, 0 échec**
+0 échec**, et `pytest --ignore=tests/campaign -q` → **971 réussites, 0 échec**
 (détail au §7).
 Trois runs réels à client simulé sont conservés sous `runs/w1_w5_proofs/` (prose
 non JSON, coupure réseau, `TypeError` interne).
@@ -222,7 +222,7 @@ boosters remportent le meilleur modèle sur 3 datasets. Résultats détaillés :
 ## 7. Campagne de tests : W2, W3, W4 et W6 corrigés
 
 **Statut mesuré le 2026-12-03 (WSL2).** `pytest tests/campaign -q` →
-**12 réussites, 0 échec**. La suite nominale donne **961 réussites,
+**12 réussites, 0 échec**. La suite nominale donne **971 réussites,
 0 échec** : les 930 mesurées le 2026-12-02 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de
 la CLI des générateurs de données + 93 tests de reconnaissance de l'objectif +
 76 tests de classification multi-classes + 97 tests de régression + 10 tests
@@ -231,7 +231,8 @@ dossier de sortie du banc de validation) + 6 tests de concurrence de
 `StateManager` (`tests/unit/test_state_manager_concurrency.py`) + 21 tests du
 contrôle de dérive opt-in du CLI (`tests/integration/test_cli_drift.py`) + 4 tests
 de graine du `TargetEncoder` (`tests/unit/test_target_encoder_seed.py`,
-`tests/integration/test_target_encoder_seed_cli.py`).
+`tests/integration/test_target_encoder_seed_cli.py`) + 10 tests de la règle de
+non-dégradation de la boucle LLM (`tests/integration/test_revert_degrading_suggestion.py`, §9).
 W1/W5 sont corrigés (§1) ; W2/W3/W4/W6 le sont également (ci-dessous).
 
 ### 7.1 W3/W4/W6 — corrigés le 2026-11-30
@@ -298,5 +299,39 @@ L'export est déclenché pour tout run ayant entraîné un modèle (`PASS`,
 `model_file`, `model_sha256`, `sklearn_version`, `feature_columns` et
 `positive_class` (binaire, plus `positive_class_source` si `--positive-label`
 a été donné) ou `classes` (multi-classes).
+
+## 9. Suggestion LLM qui dégrade la CV — corrigé (2026-12-03)
+
+**Limite levée.** Avant, dans la boucle de correction, les suggestions
+s'accumulaient et n'étaient jamais retirées, même quand elles faisaient baisser
+la métrique de CV : le modèle final pouvait être moins bon qu'une itération
+précédente (cas réel en multi-classes : AUC OvR macro 0,6466 → 0,6406 avec
+`target_encoding_high_cardinality`, mesuré sur `HEAD` dans
+`test_llm_loop_multiclass_target_encoding_then_booster`).
+
+**Règle appliquée** (`main.py`, `run_correction_loop`) : après chaque
+réentraînement, si le score de CV (AUC, AUC OvR macro ou R²) est **strictement
+inférieur** au meilleur obtenu jusque-là, les suggestions du tour sont annulées
+(événement `planner.suggestions_reverted` : suggestions annulées, score
+avant/après, meilleur score, suggestions retenues). Une égalité n'est pas une
+dégradation. Une suggestion annulée n'est plus proposée au LLM. Le budget LLM
+ne change pas (2 appels au plus). Le modèle exporté, la carte et le hold-out
+(mesuré une seule fois) correspondent à la meilleure configuration : si le
+dernier entraînement n'est pas le meilleur, celle-ci est re-validée par
+l'Evaluator puis ré-exécutée une fois avant le hold-out. La carte garde
+`suggestions_appliquees` (retenues seulement) et ajoute `suggestions_annulees`
+**seulement** s'il y a eu une annulation. Sans dégradation, la console, la
+carte, la trace, `model.joblib` et les codes de sortie sont identiques à
+l'avant-correctif.
+
+**Ce qui reste vrai.**
+- La comparaison porte sur le score de CV, pas sur le hold-out (qui n'est
+  jamais regardé avant la fin) : une suggestion gardée peut encore faire moins
+  bien sur le hold-out.
+- La règle compare des tours entiers : les suggestions proposées ensemble dans
+  un même tour sont gardées ou annulées ensemble.
+- La restauration coûte un entraînement de plus (sans appel LLM). Elle suppose
+  un réentraînement déterministe (`random_state=42` partout) ; un écart de
+  score à la ré-exécution est signalé par un `WARNING`, sans arrêt.
 
 

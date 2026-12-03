@@ -29,7 +29,7 @@ tests/     → unit/ et integration/
 
 ## État des tests (mesuré le 2026-12-03 en WSL2)
 
-- Suite nominale : **961 réussites** mesurées hors `tests/campaign`
+- Suite nominale : **971 réussites** mesurées hors `tests/campaign`
   (`pytest --ignore=tests/campaign -q`), dont 97 tests de régression
   (`tests/unit/test_regression.py`, `tests/integration/test_regression_pipeline.py`,
   `tests/integration/test_regression_generator.py`), 76 tests de classification
@@ -50,7 +50,14 @@ tests/     → unit/ et integration/
   `--reference` / `--halt-on-drift`, code de sortie 3) et 4 tests de graine du
   `TargetEncoder` (`tests/unit/test_target_encoder_seed.py`,
   `tests/integration/test_target_encoder_seed_cli.py` : deux runs identiques avec
-  `target_encoding_high_cardinality` donnent le même `model_sha256`).
+  `target_encoding_high_cardinality` donnent le même `model_sha256`) et 10 tests
+  de la règle de non-dégradation de la boucle LLM
+  (`tests/integration/test_revert_degrading_suggestion.py`).
+- Règle de non-dégradation (2026-12-03) : une suggestion LLM dont le tour fait
+  passer la CV strictement sous le meilleur score est annulée
+  (`planner.suggestions_reverted`, `suggestions_annulees` dans la carte) ; le
+  modèle exporté et le hold-out sont ceux de la meilleure configuration.
+  Voir `LIMITATIONS.md` §9.
 - Banc de validation : `python scripts/run_validation.py` écrit dans
   `runs/validation/` **seulement** avec `--update-reference` ; sans option, la
   sortie va dans `runs/validation_local/` (ignoré par git), ou dans `--out-dir DIR`.

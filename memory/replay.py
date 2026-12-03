@@ -264,7 +264,12 @@ def _payload_summary(etype: str, p: dict[str, Any]) -> str:
             f"{p.get('auc_before')}→{p.get('auc_after')} "
             f"(Δ{p.get('delta_auc')}), passed={p.get('passed')}"
         )
-    items = [(k, v) for k, v in p.items() if k != "pipeline_id"][:4]
+    if etype == "planner.suggestions_reverted":
+        return (
+            f"ANNULÉES={p.get('reverted')}, {p.get('score_before')}→{p.get('score_after')} "
+            f"< meilleur {p.get('best_score')}, retenues={p.get('applied_cumulative')}"
+        )
+    items =[(k, v) for k, v in p.items() if k != "pipeline_id"][:4]
     return ", ".join(f"{k}={v}" for k, v in items)
 
 

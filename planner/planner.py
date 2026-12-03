@@ -71,6 +71,7 @@ _EVENT_LLM_CALL_REQUESTED = "planner.llm_call_requested"
 _EVENT_LLM_ENHANCE_ERROR = "planner.llm_enhance_error"
 _EVENT_LLM_SUGGESTIONS_VALIDATED = "planner.llm_suggestions_validated"
 _EVENT_SUGGESTION_APPLIED = "planner.suggestion_applied"
+_EVENT_SUGGESTIONS_REVERTED = "planner.suggestions_reverted"
 
 
 class PlannerException(Exception):
@@ -366,6 +367,39 @@ class Planner:
                 # Regression only: auc_* carry the decision score (R²).
                 **({"metric": REGRESSION_METRIC, "r2_before": auc_before,
                     "r2_after": auc_after}
+                   if plan_task(plan) == TASK_REGRESSION else {}),
+            },
+        ))
+
+    def publish_suggestions_reverted(
+        self,
+        plan: Plan,
+        reverted: list[str] | set[str],
+        score_before: float,
+        score_after: float,
+        best_score: float,
+        applied_cumulative: list[str] | set[str],
+        threshold: float,
+    ) -> None:
+        """
+        Record that this turn's suggestions were cancelled: the re-trained CV
+        score (score_after) is strictly below the best score reached so far.
+        ``applied_cumulative`` lists the suggestions kept (best configuration).
+        Scores are the decision metric (AUC, OvR macro AUC or R²).
+        """
+        self._bus.publish(Event(
+            type=_EVENT_SUGGESTIONS_REVERTED,
+            source="planner",
+            payload={
+                "pipeline_id": plan.pipeline_id,
+                "reverted": sorted(set(reverted)),
+                "score_before": score_before,
+                "score_after": score_after,
+                "best_score": best_score,
+                "applied_cumulative": sorted(set(applied_cumulative)),
+                "threshold": threshold,
+                # Regression only: scores are R².
+                **({"metric": REGRESSION_METRIC}
                    if plan_task(plan) == TASK_REGRESSION else {}),
             },
         ))

@@ -48,12 +48,12 @@
 
 ### Tests connus et méthode d'intervention
 
-- Vérification la plus récente, le **3 décembre 2026** : **961 réussites** avec
+- Vérification la plus récente, le **3 décembre 2026** : **971 réussites** avec
   `pytest --ignore=tests/campaign -q` (dont 97 tests de régression, 76 tests de classification
   multi-classes, 11 dans
   `tests/integration/test_cli_llm.py`, 15 tests d'export de modèle /
   `predict.py`, 28 tests de la CLI des générateurs de données, 93 tests de
-  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label`, 4 tests du dossier de sortie du banc, 6 tests de concurrence de `StateManager`, 21 tests du contrôle de dérive CLI et 4 tests de graine du `TargetEncoder`) ; `pytest tests/campaign -q` donne
+  reconnaissance de l'objectif, 10 tests d'exclusion de la cible du drift, 21 tests de `--positive-label`, 4 tests du dossier de sortie du banc, 6 tests de concurrence de `StateManager`, 21 tests du contrôle de dérive CLI, 4 tests de graine du `TargetEncoder` et 10 tests de la règle de non-dégradation de la boucle LLM) ; `pytest tests/campaign -q` donne
   **12 réussites, 0 échec**.
 - Les six faiblesses de la campagne sont corrigées : l'accès concurrent de
   `StateManager` (**W2**, 2026-12-03 : verrou de thread + verrou de fichier
@@ -243,6 +243,11 @@ developpement/
   plan enrichi **doit d'abord être re-validé** par l'Evaluator.
 - `publish_suggestion_applied(...)` : émis **après** re-validation + ré-entraînement
   + ré-évaluation → la trace porte `auc_before`, `auc_after`, `delta_auc`.
+- `publish_suggestions_reverted(...)` : émis juste après, **seulement** si le
+  score de CV du tour est strictement inférieur au meilleur score atteint
+  (`planner.suggestions_reverted` : `reverted`, `score_before`, `score_after`,
+  `best_score`, `applied_cumulative` = suggestions retenues, `threshold`, plus
+  `metric: "r2"` en régression).
 
 ### 3.3 Evaluator (`evaluator/evaluator.py`)
 
@@ -368,6 +373,20 @@ déterministe. Tant que `AUC < seuil` **ET** budget LLM restant :
 5. **ré-entraînement** → `executor.run` → **ré-évaluation** → le nouvel état est
    réinjecté dans l'itération suivante.
 6. `publish_suggestion_applied` trace l'effet mesuré (`auc_before → auc_after`).
+7. **règle de non-dégradation** (2026-12-03) : si le score de CV du tour (AUC,
+   AUC OvR macro ou R²) est **strictement inférieur** au meilleur score atteint
+   jusque-là, les suggestions du tour sont **annulées** (retirées du jeu cumulé,
+   événement `planner.suggestions_reverted`), elles ne sont plus proposées au
+   LLM, et le tour suivant repart de la meilleure configuration. Une égalité
+   n'est pas une dégradation. Si le dernier entraînement n'est pas le meilleur,
+   la meilleure configuration est **re-validée** (`validate_plan`) puis
+   **ré-exécutée** une fois avant le hold-out (ce n'est ni une itération ni un
+   appel LLM) : le modèle exporté, la carte et le hold-out (mesuré une seule
+   fois) correspondent toujours à la meilleure configuration. Le budget LLM ne
+   change pas. Sans dégradation, rien ne change (console, carte, trace,
+   `model.joblib`, codes de sortie). Cas réel couvert : multi-classes, AUC OvR
+   macro 0,6466 → 0,6406 avec `target_encoding_high_cardinality`
+   (`test_llm_loop_multiclass_target_encoding_then_booster`).
 
 **Conditions d'arrêt** : AUC ≥ seuil (succès) · budget épuisé · plus de
 suggestion à essayer · LLM ne propose rien de neuf · coupure LLM (repli).
@@ -792,7 +811,7 @@ différente de celle de l'entraînement produit un avertissement, pas un échec.
 
 ## 7. Comment tester
 
-État mesuré le 2026-12-03 en WSL2 : **961 tests passent hors `tests/campaign`**
+État mesuré le 2026-12-03 en WSL2 : **971 tests passent hors `tests/campaign`**
 (586 + 15 tests d'export de modèle et de `predict.py` + 28 tests de la CLI des
 générateurs + 93 tests de reconnaissance de l'objectif + 76 tests de
 classification multi-classes + 97 tests de régression + 10 tests d'exclusion de
@@ -800,7 +819,8 @@ la cible du drift + 21 tests de `--positive-label` + 4 tests du dossier de
 sortie du banc + 6 tests de concurrence de `StateManager` + 21 tests du
 contrôle de dérive opt-in du CLI, `tests/integration/test_cli_drift.py` +
 4 tests de graine du `TargetEncoder`, `tests/unit/test_target_encoder_seed.py` et
-`tests/integration/test_target_encoder_seed_cli.py`).
+`tests/integration/test_target_encoder_seed_cli.py` + 10 tests de la règle de
+non-dégradation de la boucle LLM, `tests/integration/test_revert_degrading_suggestion.py`).
 La campagne contient **12 tests, tous verts** (2026-12-03) ; W1 à W6 sont
 corrigés (voir `docs/RAPPORT_TESTS.md` §8) ; elle est
 séparée de la suite nominale. Les répertoires restent `tests/unit/`,
@@ -863,13 +883,14 @@ Répartition indicative :
 | `unit/test_codegen_fallback.py` | 15 | fallback code-gen borné (`code_guard`) |
 | `unit/test_flaml_adapter.py` | 6 | adaptateur FLAML (non sélectionné par le CLI) |
 | `integration/test_cli_llm.py` | 11 | activation LLM via le CLI (clients simulés) |
+| `integration/test_revert_degrading_suggestion.py` | 10 | règle de non-dégradation de la boucle LLM (binaire, multi-classes, régression ; annulation, égalité, sans dégradation) |
 | `integration/test_model_export.py` | 8 | export `model.joblib`, champs de carte, `model_exported`, hybride, FAIL/réserve |
 | `integration/test_predict_cli.py` | 7 | `predict.py` : JSON/CSV, SHA-256, avertissements de verdict/version |
 | `campaign/test_campaign_weaknesses.py` | 12 | campagne W1–W6 (hors suite nominale) |
 
 Les nombres sont des tests **collectés** par `pytest --collect-only -q`
-(WSL2, 2026-12-03 ; la paramétrisation est comptée). Total : **45 fichiers,
-973 tests** (575 unit, 292 integration, 94 security, 12 campagne), soit 961
+(WSL2, 2026-12-03 ; la paramétrisation est comptée). Total : **46 fichiers,
+983 tests** (575 unit, 302 integration, 94 security, 12 campagne), soit 971
 hors campagne ; les 15 tests d'export et de `predict.py` sont comptés dans
 `integration`.
 
@@ -1000,6 +1021,7 @@ dans `LIMITATIONS.md` §7.2.
 | `llm.suggestions_rejected` | response_validator | suggestions hors catalogue rejetées |
 | `planner.llm_suggestions_validated` | planner | suggestions retenues |
 | `planner.suggestion_applied` | planner | correction appliquée + effet (auc_before→after) |
+| `planner.suggestions_reverted` | planner | **seulement** si le tour dégrade la CV (strictement sous le meilleur score) : `reverted`, `score_before`, `score_after`, `best_score`, `applied_cumulative` (retenues), `threshold` (+ `metric: "r2"` en régression) |
 | `llm.unavailable` | llm | coupure réseau/API **classée par type** (repli déterministe) |
 | `llm.internal_error` | llm | erreur non réseau pendant l'appel LLM (bug logiciel), tracée distinctement et **jamais** déguisée en panne (W5) |
 | `llm.codegen_proposed` | llm (`codegen_fallback`) | proposition de code reçue (longueur, contexte) — démo non câblée au CLI |
@@ -1043,7 +1065,8 @@ Une carte réelle contient les champs suivants :
 | `target_classes` | mapping `LabelEncoder` classe → `0/1`; `1` est la classe positive, selon l'ordre alphabétique ou `--positive-label`. |
 | `auc_cv`, `auc_test`, `f1_test`, `logloss_test` | métriques CV et hold-out (`null` si hold-out ignoré). |
 | `train_size`, `test_size`, `holdout_skipped` | tailles réellement évaluées et état du hold-out. |
-| `best_model`, `llm_calls`, `suggestions_appliquees` | modèle retenu et historique de correction. |
+| `best_model`, `llm_calls`, `suggestions_appliquees` | modèle retenu et historique de correction (`suggestions_appliquees` : suggestions **retenues** seulement). |
+| `suggestions_annulees` | **seulement** si une suggestion a dégradé la CV et a été annulée (triées). Absent sinon. |
 | `drift_detected`, `seuil`, `random_state` | état de dérive, seuil AUC et seed. `drift_detected` vaut `null` sans `--reference`, `true` ou `false` avec. |
 | `drift_features` | **seulement avec `--reference`** : colonnes à PSI ≥ 0,2, triées (`[]` si aucune dérive). Absent sinon. |
 | `model_file` | nom du fichier exporté (`model.joblib`), dans le même dossier que la carte. |

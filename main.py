@@ -16,7 +16,7 @@ import json
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # Ensure Unicode output works on Windows consoles using cp1252
@@ -151,6 +151,7 @@ def _build_components(
         "planner.llm_enhance_error",
         "planner.llm_suggestions_validated",
         "planner.suggestion_applied",
+        "planner.suggestions_reverted",
         "evaluator.validation_passed",
         "evaluator.validation_failed",
         "executor.job_started",
@@ -771,7 +772,7 @@ def _conclude_with_holdout(
     *, bus: EventBus, evaluator: Evaluator, executor: Executor, state: StateManager | None,
     plan: Plan, report: EvalReport, result_data: dict, llm_calls: int,
     applied: list[str], store_dir: Path | None, llm_outage: bool = False,
-    correction_attempted: bool = False,
+    correction_attempted: bool = False, reverted: list[str] | None = None,
 ) -> FinalVerdict:
     """Measure the untouched test set once, persist its trace and close the run."""
     # Export the fitted final model BEFORE the hold-out trace event, so the
@@ -862,6 +863,8 @@ def _conclude_with_holdout(
         # threshold and target with their source (None for hand-built plans).
         "objective_resolution": plan.metadata.get("objective_resolution"),
     }
+    if reverted:  # only when a degrading suggestion was cancelled
+        card["suggestions_annulees"] = list(reverted)
     if export is not None:
         card.update({
             "model_file": export["model_file"],
@@ -985,6 +988,7 @@ class CorrectionOutcome:
     iterations: int            # re-executions performed
     final: FinalVerdict
     result_data: dict
+    reverted: list[str] = field(default_factory=list)  # cancelled (degrading) suggestions
 
 
 def run_correction_loop(
@@ -1017,6 +1021,14 @@ def run_correction_loop(
 
     Convention: every component is reached through the EventBus; the enriched plan
     NEVER bypasses the Evaluator; the LLM cap is enforced via remaining_calls().
+
+    Degradation rule: when a re-training scores strictly BELOW the best CV score
+    reached so far (AUC, OvR macro AUC or R²; a tie is not a degradation), the
+    suggestions of that turn are cancelled (planner.suggestions_reverted), never
+    proposed again, and the loop goes on from the best configuration. If the
+    last re-training is not the best one, the best configuration is validated
+    and re-executed once before the single hold-out, so the exported model, the
+    card and the hold-out always describe the best configuration.
     """
     # Résilience : on observe les coupures LLM que planner.enhance absorbe en
     # interne, afin d'en tracer une (llm.unavailable) et de retomber proprement
@@ -1037,11 +1049,16 @@ def run_correction_loop(
     final_result_data = result_data
     llm_calls = 0
     iterations = 0
+    # Best configuration reached so far (degradation rule) and cancelled suggestions.
+    best_plan, best_report, best_result_data = plan, report, result_data
+    best_applied: set[str] = set()
+    reverted: set[str] = set()
+    last_run_is_best = True
 
     while current_report.status == EvalStatus.FAIL and llm_client.remaining_calls() > 0:
-        # (stop, pre-call) exclude already-tried suggestions; nothing left → stop
-        # WITHOUT consuming a call.
-        turn_catalog = [c for c in effective_catalog if c not in applied]
+        # (stop, pre-call) exclude already-tried suggestions (applied or
+        # cancelled); nothing left → stop WITHOUT consuming a call.
+        turn_catalog = [c for c in effective_catalog if c not in applied and c not in reverted]
         if not turn_catalog:
             _info("No un-tried suggestion left — stopping before consuming a call.")
             break
@@ -1114,7 +1131,7 @@ def run_correction_loop(
 
         new = [
             s for s in enhanced.metadata.get("enrichments", [])
-            if s in supported and s not in applied
+            if s in supported and s not in applied and s not in reverted
         ]
         # (stop, post-call) the LLM proposed nothing new/applicable — call already
         # consumed, but we do NOT re-execute.
@@ -1163,6 +1180,58 @@ def run_correction_loop(
             f"(threshold {current_report.threshold}) status={current_report.status.value}"
         )
 
+        # Degradation rule: strictly below the best score → cancel this turn's
+        # suggestions and go on from the best configuration (tie = kept).
+        if current_report.auc < best_report.auc:
+            reverted |= set(new)
+            planner.publish_suggestions_reverted(
+                candidate,
+                reverted=new,
+                score_before=auc_before,
+                score_after=current_report.auc,
+                best_score=best_report.auc,
+                applied_cumulative=best_applied,
+                threshold=current_report.threshold,
+            )
+            _info(
+                f"[iter {iterations}] reverted={sorted(new)} "
+                f"{_metric_label(candidate)} {current_report.auc:.4f} < best "
+                f"{best_report.auc:.4f} — suggestions annulées"
+            )
+            applied = set(best_applied)
+            current_plan, current_report = best_plan, best_report
+            final_result_data = best_result_data
+            last_run_is_best = False
+        else:
+            best_plan, best_report, best_result_data = current_plan, current_report, final_result_data
+            best_applied = set(applied)
+            last_run_is_best = True
+
+    # The executor holds the LAST fitted configuration: when it is not the best
+    # one, validate and re-execute the best configuration once, so the exported
+    # model and the single hold-out below describe it (never a degraded one).
+    if not last_run_is_best:
+        restored = None
+        validation = evaluator.validate_plan(best_plan)
+        if validation.passed:
+            result = executor.run(best_plan)
+            if result.success:
+                restored = evaluator.evaluate_result(result.data, best_plan)
+                current_report, final_result_data = restored, result.data
+                if restored.auc != best_report.auc:
+                    _err(
+                        f"WARNING: best configuration re-executed with "
+                        f"{_metric_label(best_plan)} {restored.auc:.4f} "
+                        f"(expected {best_report.auc:.4f})."
+                    )
+        if restored is None:
+            _err("Restoring the best configuration failed — concluding on the last state.")
+        else:
+            _info(
+                f"Best configuration restored: applied={sorted(applied)} "
+                f"{_metric_label(best_plan)} {restored.auc:.4f}"
+            )
+
     # Persist the final report so loop-corrected pipelines appear in state.json
     # exactly like the deterministic path (Phase-3 dashboard reads this).
     if state is not None:
@@ -1177,7 +1246,7 @@ def run_correction_loop(
         plan=current_plan, report=current_report, result_data=final_result_data,
         llm_calls=llm_calls, applied=sorted(applied), store_dir=store_dir,
         llm_outage=getattr(llm_client, "outage", None) is not None,
-        correction_attempted=True,
+        correction_attempted=True, reverted=sorted(reverted),
     )
 
     return CorrectionOutcome(
@@ -1188,6 +1257,7 @@ def run_correction_loop(
         iterations=iterations,
         final=final,
         result_data=final_result_data,
+        reverted=sorted(reverted),
     )
 
 

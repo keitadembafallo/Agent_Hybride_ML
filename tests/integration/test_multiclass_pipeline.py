@@ -408,10 +408,15 @@ def test_llm_loop_multiclass_target_encoding_then_booster(tmp_path, lr_only_mult
 
     card = _card(store)
     assert card["llm_calls"] == len(factory.clients[0].prompts)
-    assert card["suggestions_appliquees"] == sorted(
-        {s for a in applied for s in a["applied_now"]}
-    )
-    assert "target_encoding_high_cardinality" in card["suggestions_appliquees"]
+    # Real degradation case (OvR macro AUC 0.6466 -> 0.6406): the target
+    # encoding is cancelled; xgboost, applied from the base configuration, is kept.
+    assert card["suggestions_appliquees"] == ["xgboost_model"]
+    assert card["suggestions_annulees"] == ["target_encoding_high_cardinality"]
+    reverted = [e["payload"] for e in events if e["type"] == "planner.suggestions_reverted"]
+    assert len(reverted) == 1
+    assert reverted[0]["reverted"] == ["target_encoding_high_cardinality"]
+    assert reverted[0]["score_after"] < reverted[0]["best_score"] == reverted[0]["score_before"]
+    assert reverted[0]["applied_cumulative"] == []
     assert card["task"] == "multiclass_classification"
     assert exited.value.code == ignis_main.exit_code_for_verdict(card["verdict"])
 

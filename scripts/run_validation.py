@@ -103,6 +103,7 @@ PERSISTED_EVENTS = (
     "planner.llm_call_requested",
     "planner.llm_suggestions_validated",
     "planner.suggestion_applied",
+    "planner.suggestions_reverted",
     "llm.call_logged",
     "llm.suggestions_rejected",
     "llm.unavailable",

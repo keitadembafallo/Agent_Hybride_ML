@@ -300,7 +300,12 @@ def _payload_summary(ev: dict[str, Any]) -> str:
             f"{p.get('auc_before')}→{p.get('auc_after')} (Δ{p.get('delta_auc')}) · "
             f"passed={p.get('passed')}"
         )
-    rest = {k: v for k, v in p.items() if k != "pipeline_id"}
+    if etype == "planner.suggestions_reverted":
+        return (
+            f"ANNULÉES={p.get('reverted')} · {p.get('score_before')}→{p.get('score_after')} "
+            f"< meilleur {p.get('best_score')} · retenues={p.get('applied_cumulative')}"
+        )
+    rest ={k: v for k, v in p.items() if k != "pipeline_id"}
     return json.dumps(rest, ensure_ascii=False)[:120]
 
 

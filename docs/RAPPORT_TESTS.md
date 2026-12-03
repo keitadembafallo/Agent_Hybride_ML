@@ -8,12 +8,15 @@
 > **STATUT MESURÉ AU 2026-12-03 (WSL2).** Les correctifs **W1 à W6 sont tous
 > appliqués** (W2 le 2026-12-03). `pytest tests/campaign -q` donne
 > **12 réussites, 0 échec**. La suite nominale
-> `pytest --ignore=tests/campaign -q` donne **961 réussites, 0 échec**
+> `pytest --ignore=tests/campaign -q` donne **971 réussites, 0 échec**
 > (930 mesurées le 2026-12-02 + 6 tests de concurrence de `StateManager`,
 > `tests/unit/test_state_manager_concurrency.py` + 21 tests du contrôle de
 > dérive opt-in du CLI, `tests/integration/test_cli_drift.py` + 4 tests de graine
 > du `TargetEncoder`, `tests/unit/test_target_encoder_seed.py` et
-> `tests/integration/test_target_encoder_seed_cli.py`). Preuve pré-correctif W2 sur
+> `tests/integration/test_target_encoder_seed_cli.py` + 10 tests de la règle de
+> non-dégradation de la boucle LLM, `tests/integration/test_revert_degrading_suggestion.py` :
+> une suggestion qui fait baisser la CV est annulée, voir `LIMITATIONS.md` §9 ;
+> sur `HEAD`, 6 de ces 10 tests échouent). Preuve pré-correctif W2 sur
 > `HEAD` (2026-12-03) : 11 réussites, 1 échec. Preuve pré-correctif initiale :
 > 9 échecs, 3 réussites. Les tests de
 > `tests/campaign/` assertent le comportement **corrigé** et servent de
@@ -311,8 +314,9 @@ non-régression**.
 
 > Statut établi par **exécution en WSL2** : `pytest tests/campaign -q` →
 > 12 réussites, 0 échec ; `pytest --ignore=tests/campaign -q` →
-> 961 réussites, 0 échec (2026-12-03, dont 21 tests du contrôle de dérive
-> CLI et 4 tests de graine du `TargetEncoder`). Avant le correctif W2 : 11 réussites,
+> 971 réussites, 0 échec (2026-12-03, dont 21 tests du contrôle de dérive
+> CLI, 4 tests de graine du `TargetEncoder` et 10 tests de la règle de
+> non-dégradation de la boucle LLM). Avant le correctif W2 : 11 réussites,
 > 1 échec (W2). Preuve pré-correctif initiale sur `HEAD` : 9 échecs, 3 réussites.
 
 | # | Correctif attendu | Statut | Preuve dans le code |
